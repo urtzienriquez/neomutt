@@ -335,7 +335,9 @@ bool dlg_pattern(struct Buffer *buf)
     event = km_dokey(md_generic, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op == OP_ABORT) // Esc: close, as '-'
+    if ((op == OP_ABORT) && menu_clear_selection(menu)) // Esc: the selection goes first
+      continue;
+    if (op == OP_ABORT) // Esc: close, as 'q'
     {
       op = OP_GDL_EXIT;
       event.op = op;

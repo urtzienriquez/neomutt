@@ -47,6 +47,7 @@ struct MailboxView
   struct Menu *menu;                 ///< Needed for pattern compilation
 
   bool collapsed : 1;                ///< Are all threads collapsed?
+  bool selection_used : 1;           ///< An action has worked on the selected Emails
 
   struct Mailbox *mailbox;           ///< Current Mailbox
   struct Notify *notify;             ///< Notifications: #NotifyMview, #EventMview

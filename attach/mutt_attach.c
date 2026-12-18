@@ -574,8 +574,9 @@ int mutt_view_attachment(FILE *fp, struct Body *b, enum ViewAttachMode mode,
 
     mutt_rfc3676_space_unstuff_attachment(b, buf_string(tempfile));
 
-    /* check for multipart/related and save attachments with b Content-ID */
-    if (mutt_str_equal(type, "text/html"))
+    /* check for multipart/related and save attachments with b Content-ID.
+     * A file viewed from the browser belongs to no email: nothing to check */
+    if (mutt_str_equal(type, "text/html") && e && actx)
     {
       struct Body *related_ancestor = NULL;
       if (actx->body_idx && (WithCrypto != 0) && (e->security & SEC_ENCRYPT))

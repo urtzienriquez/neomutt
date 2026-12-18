@@ -104,21 +104,18 @@ static const struct MenuFuncOp OpPager[] = { /* map: pager */
  * PagerDefaultBindings - Key bindings for the Pager Menu
  */
 static const struct MenuOpSeq PagerDefaultBindings[] = { /* map: pager */
-  { OP_GDL_EXIT,                            "-" },            // back to the list
+  { OP_GDL_EXIT,                            "q" },            // back to the list
   { OP_PAG_CURSOR_DOWN,                     "<keypadenter>" },
   { OP_GSC_SCROLL_LINE_DOWN,                "\n" },            // <Enter>
   { OP_GSC_SCROLL_LINE_DOWN,                "\r" },            // <Return>
   { OP_GSC_SCROLL_LINE_UP,                  "<backspace>" },
-  { OP_GSC_SCROLL_PAGE_DOWN,                " " },             // <Space>
   { OP_IND_DISPLAY_MESSAGE_HEADERS,         "H" },
   { OP_IND_SELECT_NEXT_IN_THREAD,           "J" },
   { OP_PAG_NEXT_HEADER,                     "]]" },
   { OP_IND_SELECT_PREVIOUS_IN_THREAD,       "K" },
   { OP_PAG_PREVIOUS_HEADER,                 "[[" },
   { OP_IND_VIEW_ATTACHMENTS,                "a" },
-  { OP_PAG_SKIP_QUOTED_TEXT,                "S" },
-  { OP_PAG_TOGGLE_QUOTED_TEXT,              "T" },
-  { OP_PAG_TOGGLE_SEARCH_HIGHLIGHTING,      "\\" },            // <Backslash>
+  { OP_PAG_TOGGLE_QUOTED_TEXT,              "za" },            // fold or unfold, as everywhere
   // A Vim-like cursor, see $pager_cursor
   { OP_PAG_CURSOR_DOWN,                     "j" },
   { OP_PAG_CURSOR_DOWN,                     "\n" },           // <Enter>, as in Vim

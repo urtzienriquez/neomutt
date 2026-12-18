@@ -93,12 +93,10 @@ static const struct MenuOpSeq AliasDefaultBindings[] = { /* map: alias */
   { OP_ALI_COMPOSE_MESSAGE,                "m" },
   { OP_ALI_DELETE_ALIAS,                   "d" },
   { OP_ALI_UNDELETE_ALIAS,                 "u" },
-  { OP_GTG_TAG_PATTERN,                    "T" },
-  { OP_GTG_TOGGLE_TAG,                     "<space>" },
-  { OP_GTG_UNTAG_PATTERN,                  "\024" },           // <Ctrl-T>
-  { OP_GVW_LIMIT_ENTRIES,                  "l" },
-  { OP_GVW_SORT_ENTRIES,                   "o" },
-  { OP_GVW_SORT_ENTRIES_REVERSE,           "O" },
+  { OP_GTG_TAG_PATTERN,                    "*p" },             // as Space, *a, *n: everywhere
+  { OP_GVW_LIMIT_ENTRIES,                  "L" },              // filter, sort: as everywhere
+  { OP_GVW_SORT_ENTRIES,                   "s" },
+  { OP_GVW_SORT_ENTRIES_REVERSE,           "S" },
   { 0, NULL },
 };
 
@@ -106,15 +104,12 @@ static const struct MenuOpSeq AliasDefaultBindings[] = { /* map: alias */
  * QueryDefaultBindings - Key bindings for the external Query Menu
  */
 static const struct MenuOpSeq QueryDefaultBindings[] = { /* map: query */
-  { OP_GTG_TAG_PATTERN,                    "T" },
-  { OP_GTG_TOGGLE_TAG,                     "<space>" },
-  { OP_GTG_UNTAG_PATTERN,                  "\024" },           // <Ctrl-T>
-  { OP_GVW_LIMIT_ENTRIES,                  "l" },
-  { OP_GVW_SORT_ENTRIES,                   "o" },
-  { OP_GVW_SORT_ENTRIES_REVERSE,           "O" },
-  { OP_QUE_APPEND_ADDRESS_QUERY,           "A" },
+  { OP_GTG_TAG_PATTERN,                    "*p" },             // as Space, *a, *n: everywhere
+  { OP_GVW_LIMIT_ENTRIES,                  "L" },              // filter, sort: as everywhere
+  { OP_GVW_SORT_ENTRIES,                   "s" },
+  { OP_GVW_SORT_ENTRIES_REVERSE,           "S" },
   { OP_QUE_COMPOSE_MESSAGE,                "m" },
-  { OP_QUE_CREATE_ALIAS,                   "a" },
+  { OP_QUE_CREATE_ALIAS,                   "A" },              // to the contacts, as A in the message list
   { OP_QUE_VIEW_ADDRESS_QUERY,             "Q" },
   { 0, NULL },
 };

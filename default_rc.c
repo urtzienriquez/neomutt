@@ -73,7 +73,7 @@ const char *const DefaultRc[] = {
   "set sidebar_visible",
   "set sidebar_width = 24",
   "set sidebar_short_path",
-  "set sidebar_format = \" %D%* %<N?%N · &>%S \"",
+  "set sidebar_format = \"  %D%* %<N?%N · &>%S \"",
   "set sidebar_divider_char = \"│\"",
   "set sidebar_indicator_char = \"▶\"", // the sidebar's cursor: an arrow, not a coloured line
   // ---- Reading
@@ -88,7 +88,7 @@ const char *const DefaultRc[] = {
   "set pager_context = 3",
   "set pager_stop",
   "set markers = no",
-  "set tilde",
+  "unset tilde", // no "~" filler after the end of the text
   // ---- Writing and quiet prompts
   "set edit_headers",
   "set fast_reply",
@@ -151,8 +151,6 @@ const char *const DefaultRc[] = {
   "color body underline blue default \"(https?|ftp)://[^ \\t\\n<>\\\"]+\"",
   "color body blue default \"[-a-z_0-9.%$+]+@[-a-z_0-9.]+\\\\.[a-z][a-z]+\"",
   // ---- Keys: as Vim's
-  "macro index *a \"<tag-pattern>~A<enter>\" \"Select all\"",
-  "macro index *n \"<untag-pattern>~A<enter>\" \"Select none\"",
   "macro index *r \"<tag-pattern>~R<enter>\" \"Select the read ones\"",
   "macro index *u \"<tag-pattern>~U<enter>\" \"Select the unread ones\"",
   "macro index,pager I \"<clear-flag>N\" \"Mark as read\"",
@@ -160,10 +158,7 @@ const char *const DefaultRc[] = {
   "macro index zt \"<enter-command>set use_threads=threads sort=reverse-last-date<enter><toggle-all-trees>\" \"Show the list as threads\"",
   "macro index zf \"<enter-command>set use_threads=flat sort=reverse-date<enter>\" \"Show the list flat\"",
   "bind index,pager B sidebar-toggle-visible",
-  "bind generic q noop", // - goes back, :q quits
-  // q closes what opens over the screen: lists, help, an attachment (not the list,
-  // the reader or a message being written)
-  "bind attach,browser,alias,query,postpone,list,pgp,smime,pager q exit",
+  "bind pager <space> noop", // Space only ever selects; the reader scrolls with ^f ^d
   "bind attach l display-attachment-default",
   "bind attach h exit",
   "bind browser l activate-entry",

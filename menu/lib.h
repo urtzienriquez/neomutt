@@ -90,6 +90,7 @@ struct Menu
   const struct MenuDefinition *md;   ///< Menu definition for keymap entries
   int page_len;                      ///< Number of entries per screen
   bool tag_prefix     : 1;           ///< User has pressed <tag-prefix>
+  bool selection_used : 1;           ///< An action has worked on the selected entries
   bool show_indicator : 1;           ///< Show the Indicator colour
   struct MuttWindow *win;            ///< Window holding the Menu
   struct ConfigSubset *sub;          ///< Inherited config items
@@ -207,6 +208,8 @@ MenuRedrawFlags menu_set_and_notify(struct Menu *menu, int top, int index);
 void menu_adjust(struct Menu *menu);
 
 int menu_function_dispatcher(struct MuttWindow *win, const struct KeyEvent *event);
+bool menu_clear_selection(struct Menu *menu);
+void menu_selection_done(struct Menu *menu, int rc);
 int menu_tagging_dispatcher(struct MuttWindow *win, const struct KeyEvent *event);
 
 #endif /* MUTT_MENU_LIB_H */

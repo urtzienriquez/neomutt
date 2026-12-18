@@ -295,27 +295,17 @@ static const struct MenuFuncOp OpIndex[] = { /* map: index */
  * IndexDefaultBindings - Key bindings for the Index Menu
  */
 static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
-  { OP_ATS_EDIT_CONTENT_TYPE,                   "\005" },      // <Ctrl-E>
   { OP_GEN_PIPE_ENTRY,                          "|" },
   { OP_GEN_PRINT_ENTRY,                         "p" },
   { OP_GGL_DISPLAY_LOG,                         "gm" },
-  { OP_GGL_FORGET_PASSPHRASE,                   "\006" },      // <Ctrl-F>
   { OP_GSL_SELECT_FIRST_ENTRY,                  "gg" },
   { OP_GSL_SELECT_LAST_ENTRY,                   "G" },
-  { OP_GSL_SELECT_NEXT_ENTRY,                   "J" },
-  { OP_GSL_SELECT_PREVIOUS_ENTRY,               "K" },
-  { OP_GTG_TAG_PATTERN,                         "T" },
-  { OP_GTG_UNTAG_PATTERN,                       "\024" },      // <Ctrl-T>
+  { OP_GTG_TAG_PATTERN,                         "*p" },        // select: Space, *a, *n, *p
   { OP_GTR_SELECT_NEXT_SUBTREE,                 "\033n" },     // <Alt-n>
-  { OP_GSC_SCROLL_HALF_DOWN,                    "\004" },      // <Ctrl-D>
-  { OP_GSC_SCROLL_HALF_UP,                      "\025" },      // <Ctrl-U>
-  { OP_GSC_SCROLL_PAGE_DOWN,                    "\006" },      // <Ctrl-F>
-  { OP_GSC_SCROLL_PAGE_UP,                      "\002" },      // <Ctrl-B>
-  { OP_GTG_TOGGLE_TAG,                          "x" },
+  { OP_GTG_TOGGLE_TAG,                          "<space>" },
   { OP_GTR_SELECT_NEXT_TREE,                    "]]" },
   { OP_GTR_SELECT_PREVIOUS_SUBTREE,             "\033p" },     // <Alt-p>
   { OP_GTR_SELECT_PREVIOUS_TREE,                "[[" },
-  { OP_GTR_SELECT_TREE_PARENT_ENTRY,            "P" },
   { OP_GTR_FOLD_ALL_TREES,                      "zM" }, // as in Vim: close all
   { OP_GTR_UNFOLD_ALL_TREES,                    "zR" }, // open all
   { OP_GTR_TOGGLE_TAG_TREE,                     "\033t" },     // <Alt-t>
@@ -325,8 +315,7 @@ static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_GVW_SORT_ENTRIES,                        "s" },
   { OP_GVW_SORT_ENTRIES_REVERSE,                "S" },
   { OP_IND_BREAK_THREAD,                        "#" },
-  { OP_IND_BROWSE_MAILBOXES,                    "-" },         // up: the folders
-  { OP_IND_BROWSE_MAILBOXES,                    "y" },
+  { OP_IND_BROWSE_MAILBOXES,                    "q" },         // up: the folders
   { OP_IND_CHANGE_MAILBOX,                      "c" },
   { OP_IND_CHANGE_MAILBOX_READONLY,             "\033c" },     // <Alt-c>
   { OP_IND_COMPOSE_MESSAGE,                     "m" },
@@ -338,10 +327,7 @@ static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_IND_CREATE_ALIAS,                        "A" },
   { OP_IND_CREATE_MESSAGE_HOTKEY,               "~" },
   { OP_IND_DELETE_MESSAGE,                      "d" },
-  { OP_IND_DELETE_PATTERN,                      "\033D" },     // <Alt-D>
   { OP_IND_DELETE_SUBTHREAD,                    "\033d" },     // <Alt-d>
-  { OP_IND_DELETE_THREAD,                       "D" },
-  { OP_IND_DISPLAY_MESSAGE,                     "o" },         // the only key that opens a message
   { OP_IND_DISPLAY_MESSAGE_HEADERS,             "H" },
   { OP_IND_EDIT_RAW_MESSAGE,                    "e" },
   { OP_IND_EDIT_X_LABEL,                        "Y" },
@@ -354,6 +340,8 @@ static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_IND_SELECT_NEXT_NEW_OR_UNREAD_ENTRY,     "\t" },        // <Tab>
   { OP_GSL_SELECT_NEXT_ENTRY,                   "<down>" },
   { OP_GSL_SELECT_NEXT_ENTRY,                   "j" },          // every message, marked ones too
+  { OP_IND_SELECT_NEXT_IN_THREAD,               "J" },         // the conversation's next message, as in the reader
+  { OP_IND_SELECT_PREVIOUS_IN_THREAD,           "K" },
   { OP_IND_SELECT_PREVIOUS_NEW_OR_UNREAD_ENTRY, "\033\t" },    // <Alt-Tab>
   { OP_GSL_SELECT_PREVIOUS_ENTRY,               "<up>" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,               "k" },
@@ -365,7 +353,6 @@ static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_IND_TOGGLE_IMPORTANT_FLAG,               "F" },
   { OP_IND_TOGGLE_MAILBOX_READONLY,             "%" },
   { OP_IND_UNDELETE_MESSAGE,                    "u" },
-  { OP_IND_UNDELETE_PATTERN,                    "\033U" },     // <Alt-U>
   { OP_IND_UNDELETE_SUBTHREAD,                  "\033u" },     // <Alt-u>
   { OP_IND_UNSET_FLAG,                          "W" },
   { OP_IND_VIEW_ADDRESS_QUERY,                  "Q" },
@@ -859,26 +846,6 @@ static int op_delete_message(struct IndexFunctionData *fdata, const struct KeyEv
     return FR_NO_ACTION;
   }
 
-  // d again on what's marked (a message, a collapsed thread): unmark it
-  bool all_deleted = (event->op == OP_IND_DELETE_MESSAGE);
-  struct Email **ep = NULL;
-  ARRAY_FOREACH(ep, &ea)
-  {
-    if (!(*ep)->deleted)
-    {
-      all_deleted = false;
-      break;
-    }
-  }
-  if (all_deleted)
-  {
-    mutt_emails_set_flag(shared->mailbox, &ea, MUTT_DELETE, false);
-    mutt_emails_set_flag(shared->mailbox, &ea, MUTT_PURGE, false);
-    ARRAY_FREE(&ea);
-    menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
-    return FR_SUCCESS;
-  }
-
   mutt_emails_set_flag(shared->mailbox, &ea, MUTT_DELETE, true);
   mutt_emails_set_flag(shared->mailbox, &ea, MUTT_PURGE, (event->op == OP_IND_PURGE_MESSAGE));
   const bool c_delete_untag = cs_subset_bool(shared->sub, "delete_untag");
@@ -1186,7 +1153,9 @@ static int op_conversation(struct IndexFunctionData *fdata, const struct KeyEven
 /**
  * op_display_message - Display a message - Implements ::index_function_t - @ingroup index_function_api
  *
- * o reads the message with its whole conversation, see op_conversation()
+ * Unbound: Enter (<conversation>) opens a message.  Bound by a user, or as
+ * the fallback of `unbind index`, it opens the conversation too; with a count,
+ * the message alone.
  */
 static int op_display_message(struct IndexFunctionData *fdata, const struct KeyEvent *event)
 {
@@ -2858,6 +2827,65 @@ static int op_undelete_pattern(struct IndexFunctionData *fdata,
 }
 
 /**
+ * index_set_all_tags - Select every message shown, or unselect them all
+ * @param mv  Mailbox View
+ * @param tag true: select the messages shown (a collapsed thread: all of it);
+ *            false: unselect every message
+ * @retval true Something changed
+ */
+bool index_set_all_tags(struct MailboxView *mv, bool tag)
+{
+  if (!mv || !mv->mailbox)
+    return false;
+
+  struct Mailbox *m = mv->mailbox;
+  bool changed = false;
+  if (tag)
+  {
+    for (int i = 0; i < m->vcount; i++)
+    {
+      struct Email *e = mutt_get_virt_email(m, i);
+      if (e && !e->tagged)
+      {
+        mutt_set_flag(m, e, MUTT_TAG, true, true);
+        changed = true;
+      }
+    }
+  }
+  else
+  {
+    for (int i = 0; i < m->msg_count; i++)
+    {
+      struct Email *e = m->emails[i];
+      if (!e)
+        break;
+      if (e->tagged)
+      {
+        mutt_set_flag(m, e, MUTT_TAG, false, true);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * op_tag_all - Select every message, or none - Implements ::index_function_t - @ingroup index_function_api
+ *
+ * This function handles:
+ * - OP_GTG_TAG_ALL
+ * - OP_GTG_UNTAG_ALL
+ */
+static int op_tag_all(struct IndexFunctionData *fdata, const struct KeyEvent *event)
+{
+  struct IndexSharedData *shared = fdata->shared;
+  struct IndexPrivateData *priv = fdata->priv;
+  if (index_set_all_tags(shared->mailbox_view, (event->op == OP_GTG_TAG_ALL)))
+    menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+  return FR_SUCCESS;
+}
+
+/**
  * op_untag_pattern - Untag messages matching a pattern - Implements ::index_function_t - @ingroup index_function_api
  */
 static int op_untag_pattern(struct IndexFunctionData *fdata, const struct KeyEvent *event)
@@ -4222,8 +4250,10 @@ static const struct IndexFunction IndexFunctions[] = {
   { OP_GSR_SEARCH_NEXT,                         op_search,                         CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },
   { OP_GSR_SEARCH_PREVIOUS,                     op_search,                         CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },
   { OP_GTG_APPLY_TO_TAGGED_END,                 op_apply_to_tagged_end,            CHECK_NONE },
+  { OP_GTG_TAG_ALL,                             op_tag_all,                        CHECK_IN_MAILBOX },
   { OP_GTG_TAG_PATTERN,                         op_tag_pattern,                    CHECK_IN_MAILBOX },
   { OP_GTG_TOGGLE_TAG,                          op_toggle_tag,                     CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },
+  { OP_GTG_UNTAG_ALL,                           op_tag_all,                        CHECK_IN_MAILBOX },
   { OP_GTG_UNTAG_PATTERN,                       op_untag_pattern,                  CHECK_IN_MAILBOX },
   { OP_GTR_FOLD_ALL_TREES,                      op_fold_all_trees,                 CHECK_IN_MAILBOX },
   { OP_GTR_FOLD_TREE,                           op_fold_tree,                      CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },

@@ -112,21 +112,19 @@ static const struct MenuOpSeq AttachDefaultBindings[] = { /* map: attach */
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "<keypadenter>" },
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "\n" },             // <Enter>
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "\r" },             // <Return>
-  { OP_ATS_DISPLAY_ATTACHMENT_MAILCAP,     "m" },
-  { OP_ATS_DISPLAY_ATTACHMENT_TEXT,        "T" },
-  { OP_ATS_EDIT_CONTENT_TYPE,              "\005" },           // <Ctrl-E>
-  { OP_ATS_SAVE_ATTACHMENT,                "s" },
+  { OP_ATS_DISPLAY_ATTACHMENT_MAILCAP,     "o" },              // open with its program (mailcap)
+  { OP_ATS_DISPLAY_ATTACHMENT_TEXT,        "O" },              // open as text
+  { OP_ATS_SAVE_ATTACHMENT,                "C" },              // copy to a file, as C copies everywhere
   { OP_ATT_UNDELETE_ATTACHMENT,            "u" },
   { OP_GEN_PIPE_ENTRY,                     "|" },
   { OP_GEN_PRINT_ENTRY,                    "p" },
-  { OP_GGL_FORGET_PASSPHRASE,              "\006" },           // <Ctrl-F>
-  { OP_GTR_TOGGLE_TREE,                    "v" },
-  { OP_IND_DISPLAY_MESSAGE_HEADERS,        "h" },
+  { OP_GTR_TOGGLE_TREE,                    "za" },             // fold, as everywhere
+  { OP_IND_DISPLAY_MESSAGE_HEADERS,        "H" },
   { OP_INM_BOUNCE_MESSAGE,                 "b" },
   { OP_INM_EXTRACT_KEYS,                   "\013" },           // <Ctrl-K>
   { OP_INM_FORWARD_MESSAGE,                "f" },
   { OP_INM_REPLY_TO_ALL,                   "R" },
-  { OP_INM_REPLY_TO_LIST,                  "L" },
+  { OP_INM_REPLY_TO_LIST,                  "gr" },             // as in the message list
   { OP_INM_REPLY_TO_SENDER,                "r" },
   { OP_INM_RESEND_MESSAGE,                 "\033e" },          // <Alt-e>
   { OP_INM_TEST_FOR_INLINE_PGP,            "\033P" },          // <Alt-P>

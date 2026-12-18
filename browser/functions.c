@@ -111,22 +111,15 @@ static const struct MenuFuncOp OpBrowser[] = { /* map: browser */
  * BrowserDefaultBindings - Key bindings for the file Browser Menu
  */
 static const struct MenuOpSeq BrowserDefaultBindings[] = { /* map: browser */
-  { OP_BRO_CREATE_MAILBOX,                 "C" },
   { OP_BRO_DELETE_MAILBOX,                 "d" },
-  { OP_BRO_DISPLAY_FILE,                   " " },              // <Space>
-  { OP_BRO_ENTER_NEW_FILENAME,             "N" },
+  { OP_BRO_DISPLAY_FILE,                   "o" },              // open with its program (Space selects)
   { OP_BRO_GOTO_DIRECTORY,                 "c" },
   { OP_BRO_GOTO_FOLDER,                    "=" },
-  { OP_BRO_GOTO_PARENT,                    "p" },
-  { OP_BRO_RENAME_MAILBOX,                 "r" },
   { OP_BRO_SHOW_FULL_PATH,                 "@" },
-  { OP_BRO_SUBSCRIBE,                      "s" },
   { OP_BRO_TOGGLE_MAILBOXES,               "\t" },             // <Tab>
-  { OP_BRO_TOGGLE_SUBSCRIBED,              "T" },
-  { OP_BRO_UNSUBSCRIBE,                    "u" },
-  { OP_GVW_LIMIT_ENTRIES,                  "m" },
-  { OP_GVW_SORT_ENTRIES,                   "o" },
-  { OP_GVW_SORT_ENTRIES_REVERSE,           "O" },
+  { OP_GVW_LIMIT_ENTRIES,                  "L" },              // filter, as everywhere
+  { OP_GVW_SORT_ENTRIES,                   "s" },              // sort, as everywhere
+  { OP_GVW_SORT_ENTRIES_REVERSE,           "S" },
   { OP_IND_SHOW_MAILBOXES,                 "." },
   { 0, NULL },
 };
@@ -901,16 +894,21 @@ static int op_browser_limit(struct BrowserPrivateData *priv, const struct KeyEve
 }
 
 /**
- * op_quit - Save changes and exit this dialog - Implements ::browser_function_t - @ingroup browser_function_api
+ * browser_choose - Choose the selection, or the entry under the cursor, and close
+ * @param priv Private Browser data
+ * @retval enum #FunctionRetval
+ *
+ * When several files can be chosen (attaching), the selected ones are the
+ * choice, if any are selected; otherwise the one under the cursor.
  */
-static int op_quit(struct BrowserPrivateData *priv, const struct KeyEvent *event)
+static int browser_choose(struct BrowserPrivateData *priv)
 {
   struct BrowserModuleData *mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_BROWSER);
   if (priv->multiple)
   {
     char **tfiles = NULL;
 
-    if (priv->menu->tag_prefix && (priv->menu->num_tagged != 0))
+    if (priv->menu->num_tagged != 0)
     {
       *priv->numfiles = priv->menu->num_tagged;
       tfiles = MUTT_MEM_CALLOC(*priv->numfiles, char *);
@@ -918,7 +916,7 @@ static int op_quit(struct BrowserPrivateData *priv, const struct KeyEvent *event
       struct FolderFile *ff = NULL;
       ARRAY_FOREACH(ff, &priv->state.entry)
       {
-        if (ff->tagged)
+        if (ff->tagged && (j < (size_t) *priv->numfiles))
         {
           struct Buffer *buf = buf_pool_get();
           buf_concat_path(buf, buf_string(&mod_data->last_dir), ff->name);
@@ -927,9 +925,10 @@ static int op_quit(struct BrowserPrivateData *priv, const struct KeyEvent *event
           buf_pool_release(&buf);
         }
       }
+      *priv->numfiles = j;
       *priv->files = tfiles;
     }
-    else if (!buf_is_empty(priv->file)) /* no tagged entries. return selected entry */
+    else if (!buf_is_empty(priv->file)) /* nothing selected: the entry under the cursor */
     {
       *priv->numfiles = 1;
       tfiles = MUTT_MEM_CALLOC(*priv->numfiles, char *);
@@ -938,6 +937,20 @@ static int op_quit(struct BrowserPrivateData *priv, const struct KeyEvent *event
       *priv->files = tfiles;
     }
   }
+
+  priv->done = true;
+  return FR_DONE;
+}
+
+/**
+ * op_quit - Close the dialog, choosing nothing - Implements ::browser_function_t - @ingroup browser_function_api
+ *
+ * Esc, - : cancel.  Enter chooses, see op_generic_select_entry().
+ */
+static int op_quit(struct BrowserPrivateData *priv, const struct KeyEvent *event)
+{
+  if (priv->multiple)
+    buf_reset(priv->file); // cancelled: no file, selected or not
 
   priv->done = true;
   return FR_DONE;
@@ -987,7 +1000,9 @@ static int op_generic_select_entry(struct BrowserPrivateData *priv, const struct
   const int op = event->op;
   int index = menu_get_index(priv->menu);
   struct FolderFile *ff = ARRAY_GET(&priv->state.entry, index);
-  if ((priv->menu->tag_prefix) && (op == OP_GSL_ACTIVATE_ENTRY))
+  // Choosing several files (attaching): Enter on a folder opens it, on a file
+  // it chooses the selection, see browser_choose()
+  if (!priv->multiple && (priv->menu->tag_prefix) && (op == OP_GSL_ACTIVATE_ENTRY))
   {
     // Do nothing
   }
@@ -1136,7 +1151,7 @@ static int op_generic_select_entry(struct BrowserPrivateData *priv, const struct
     buf_concat_path(priv->file, buf_string(&mod_data->last_dir), ff->name);
   }
 
-  return op_quit(priv, event);
+  return browser_choose(priv);
 }
 
 /**

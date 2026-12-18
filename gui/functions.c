@@ -119,8 +119,10 @@ static const struct MenuFuncOp OpGeneric[] = { /* map: generic */
   { "apply-to-tagged",               OP_GTG_APPLY_TO_TAGGED },
   { "apply-to-tagged-begin",         OP_GTG_APPLY_TO_TAGGED_BEGIN },
   { "apply-to-tagged-end",           OP_GTG_APPLY_TO_TAGGED_END },
+  { "tag-all",                       OP_GTG_TAG_ALL },
   { "tag-pattern",                   OP_GTG_TAG_PATTERN },
   { "toggle-tag",                    OP_GTG_TOGGLE_TAG },
+  { "untag-all",                     OP_GTG_UNTAG_ALL },
   { "untag-pattern",                 OP_GTG_UNTAG_PATTERN },
 
   // Generic Tree
@@ -185,18 +187,23 @@ static const struct MenuFuncOp OpGeneric[] = { /* map: generic */
  * GenericDefaultBindings - Key bindings for the Generic Menu
  */
 static const struct MenuOpSeq GenericDefaultBindings[] = { /* map: generic */
-  { OP_GDL_QUIT,                           "-" },              // back (q does nothing; :q quits)
+  { OP_GDL_QUIT,                           "q" },              // back (only :q quits)
   { OP_GGL_DISPLAY_HELP,                   "g?" },
   { OP_GGL_REDRAW_SCREEN,                  "\014" },           // <Ctrl-L>
   { OP_GGL_RUN_COMMAND,                    ":" },
   { OP_GGL_RUN_SHELL_COMMAND,              "!" },
-  { OP_GGL_SHOW_VERSION,                   "V" },
   { OP_GGL_WINDOW_DOWN,                    "\027j" },         // <Ctrl-W> j, as in Vim
   { OP_GGL_WINDOW_LEFT,                    "\027h" },
   { OP_GGL_WINDOW_RIGHT,                   "\027l" },
   { OP_GGL_WINDOW_UP,                      "\027k" },
   { OP_GSC_SCROLL_LINE_DOWN,               ">" },
   { OP_GSC_SCROLL_LINE_UP,                 "<" },
+  { OP_GSC_SCROLL_LINE_DOWN,               "\005" },           // <Ctrl-E>, as in Vim
+  { OP_GSC_SCROLL_LINE_UP,                 "\031" },           // <Ctrl-Y>
+  { OP_GSC_SCROLL_HALF_DOWN,               "\004" },           // <Ctrl-D>
+  { OP_GSC_SCROLL_HALF_UP,                 "\025" },           // <Ctrl-U>
+  { OP_GSC_SCROLL_PAGE_DOWN,               "\006" },           // <Ctrl-F>
+  { OP_GSC_SCROLL_PAGE_UP,                 "\002" },           // <Ctrl-B>
   { OP_GSC_SCROLL_PAGE_DOWN,               "<pagedown>" },
   { OP_GSC_SCROLL_PAGE_DOWN,               "<right>" },
   { OP_GSC_SCROLL_PAGE_UP,                 "<left>" },
@@ -205,15 +212,11 @@ static const struct MenuOpSeq GenericDefaultBindings[] = { /* map: generic */
   { OP_GSL_ACTIVATE_ENTRY,                 "\n" },             // <Enter>
   { OP_GSL_ACTIVATE_ENTRY,                 "\r" },             // <Return>
   { OP_GSL_SELECT_FIRST_ENTRY,             "<home>" },
-  { OP_GSL_SELECT_FIRST_ENTRY,             "=" },
   { OP_GSL_SELECT_FIRST_ENTRY,             "gg" },
   { OP_GSL_SELECT_LAST_ENTRY,              "<end>" },
   { OP_GSL_SELECT_LAST_ENTRY,              "G" },
   { OP_GSL_SELECT_NEXT_ENTRY,              "<down>" },
   { OP_GSL_SELECT_NEXT_ENTRY,              "j" },
-  { OP_GSL_SELECT_PAGE_BOTTOM,             "L" },
-  { OP_GSL_SELECT_PAGE_MIDDLE,             "M" },
-  { OP_GSL_SELECT_PAGE_TOP,                "H" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,          "<up>" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,          "k" },
   { OP_GSR_SEARCH_BACKWARD,                "?" },
@@ -222,7 +225,9 @@ static const struct MenuOpSeq GenericDefaultBindings[] = { /* map: generic */
   { OP_GSR_SEARCH_NEXT,                    "n" },
   { OP_GSR_SEARCH_PREVIOUS,                "N" },
   { OP_GTG_APPLY_TO_TAGGED,                ";" },
-  { OP_GTG_TOGGLE_TAG,                     "t" },
+  { OP_GTG_TAG_ALL,                        "*a" },             // select: Space, all, none,
+  { OP_GTG_TOGGLE_TAG,                     "<space>" },        // the same on every screen
+  { OP_GTG_UNTAG_ALL,                      "*n" },
   { 0, NULL },
 };
 // clang-format on

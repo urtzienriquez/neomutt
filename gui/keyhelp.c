@@ -83,15 +83,20 @@ static const struct KeyHint KeyHints[] = {
   { "pager",    OP_IND_VIEW_ATTACHMENTS,          N_("attachments") },
   { "pager",    OP_GDL_EXIT,                      N_("back") },
   { "attach",   OP_ATS_DISPLAY_ATTACHMENT_DEFAULT, N_("open") },
+  { "attach",   OP_ATS_DISPLAY_ATTACHMENT_MAILCAP, N_("in its app") },
   { "attach",   OP_ATS_SAVE_ATTACHMENT,           N_("save") },
-  { "attach",   OP_GDL_QUIT,                      N_("back") }, // "-", as elsewhere (h too)
+  { "attach",   OP_GTG_TOGGLE_TAG,                N_("select") },
+  { "attach",   OP_GDL_QUIT,                      N_("back") }, // "q", as elsewhere (h too)
   { "compose",  OP_COM_SEND_MESSAGE,              N_("send") },
   { "compose",  OP_ATT_ATTACH_FILE,               N_("attach") },
   { "compose",  OP_COE_EDIT_TO,                   N_("to") },
   { "compose",  OP_COE_EDIT_SUBJECT,              N_("subject") },
   { "compose",  OP_COM_POSTPONE_MESSAGE,          N_("save draft") },
+  { "compose",  OP_GTG_TOGGLE_TAG,                N_("select") },
   { "compose",  OP_GDL_QUIT,                      N_("cancel") },
   { "browser",  OP_GSL_ACTIVATE_ENTRY,            N_("open") },
+  { "browser",  OP_GTG_TOGGLE_TAG,                N_("select") },
+  { "browser",  OP_BRO_DISPLAY_FILE,              N_("view") },
   { "browser",  OP_GSR_SEARCH_FORWARD,            N_("search") },
   { "browser",  OP_GDL_EXIT,                      N_("back") },
   { "alias",    OP_GSL_ACTIVATE_ENTRY,            N_("choose") },
@@ -101,9 +106,11 @@ static const struct KeyHint KeyHints[] = {
   { "query",    OP_GTG_TOGGLE_TAG,                N_("select") },
   { "query",    OP_GDL_EXIT,                      N_("back") },
   { "postpone", OP_GSL_ACTIVATE_ENTRY,            N_("edit") },
+  { "postpone", OP_GTG_TOGGLE_TAG,                N_("select") },
   { "postpone", OP_GDL_EXIT,                      N_("back") },
   // The attachments pane, under the reader
   { "attach-pane", OP_ATS_DISPLAY_ATTACHMENT_DEFAULT, N_("open") },
+  { "attach-pane", OP_ATS_DISPLAY_ATTACHMENT_MAILCAP, N_("in its app") },
   { "attach-pane", OP_ATS_SAVE_ATTACHMENT,         N_("save") },
   { "attach-pane", OP_GGL_WINDOW_UP,               N_("reader") },
   { "attach-pane", OP_GDL_QUIT,                    N_("close") },
@@ -201,8 +208,6 @@ static bool key_for_op(const struct MenuDefinition *md, int op, struct Buffer *b
  */
 static bool q_closes(const struct MenuDefinition *md, const char *screen)
 {
-  if (mutt_str_equal(screen, "pager")) // a message: q does nothing there
-    return false;
   struct KeymapMatchArray kma = ARRAY_HEAD_INITIALIZER;
   const keycode_t q = 'q';
   gather_functions(md, &q, 1, &kma);
@@ -291,7 +296,7 @@ static const struct HintKeys *hint_keys_get(const struct MenuDefinition *md, con
     if (!mutt_str_equal(KeyHints[i].menu, screen))
       continue;
     bool found = key_for_op(md, KeyHints[i].op, key);
-    // Going back: "q" where it closes, else "-", whether it exits or quits there
+    // Going back: "q", whether it exits or quits there
     if (((KeyHints[i].op == OP_GDL_EXIT) || (KeyHints[i].op == OP_GDL_QUIT)) && q_back)
     {
       buf_strcpy(key, "q");
@@ -300,8 +305,8 @@ static const struct HintKeys *hint_keys_get(const struct MenuDefinition *md, con
     else if ((KeyHints[i].op == OP_GDL_EXIT) || (KeyHints[i].op == OP_GDL_QUIT))
     {
       const int other = (KeyHints[i].op == OP_GDL_EXIT) ? OP_GDL_QUIT : OP_GDL_EXIT;
-      if (!mutt_str_equal(buf_string(key), "-") && key_for_op(md, other, alt) &&
-          (!found || mutt_str_equal(buf_string(alt), "-")))
+      if (!mutt_str_equal(buf_string(key), "q") && key_for_op(md, other, alt) &&
+          (!found || mutt_str_equal(buf_string(alt), "q")))
       {
         buf_copy(key, alt);
         found = true;

@@ -133,6 +133,7 @@ int ea_add_tagged(struct EmailArray *ea, struct MailboxView *mv, struct Email *e
       return -1;
 
     struct Mailbox *m = mv->mailbox;
+    mv->selection_used = true; // once it's done, the selection goes
     for (int i = 0; i < m->msg_count; i++)
     {
       e = m->emails[i];

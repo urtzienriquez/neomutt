@@ -60,7 +60,6 @@ static const struct MenuFuncOp OpPostpone[] = { /* map: postpone */
  * PostponeDefaultBindings - Key bindings for the Postpone Menu
  */
 static const struct MenuOpSeq PostponeDefaultBindings[] = { /* map: postpone */
-  { OP_GTG_TOGGLE_TAG,                     "t" },
   { OP_IND_DELETE_MESSAGE,                 "d" },
   { OP_IND_UNDELETE_MESSAGE,               "u" },
   { 0, NULL },

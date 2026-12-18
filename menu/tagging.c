@@ -199,6 +199,88 @@ static int op_tag_prefix_cond(struct Menu *menu, int op)
 }
 
 /**
+ * menu_set_all_tags - Select or unselect every entry of a Menu
+ * @param menu Menu
+ * @param tag  true: select them all; false: unselect them all
+ * @retval true Something changed
+ */
+static bool menu_set_all_tags(struct Menu *menu, bool tag)
+{
+  if (!menu || !menu->tag || (menu->max == 0))
+    return false;
+
+  const int before = menu->num_tagged;
+  for (int i = 0; i < menu->max; i++)
+    menu->num_tagged += menu->tag(menu, i, tag ? 1 : 0);
+
+  menu->redraw |= MENU_REDRAW_INDEX;
+  return menu->num_tagged != before;
+}
+
+/**
+ * menu_clear_selection - Unselect every entry of a Menu
+ * @param menu Menu
+ * @retval true Something was selected, and now isn't
+ *
+ * Esc does this first; only with nothing selected does it close the screen.
+ * An action on the selection does it too, once done.
+ */
+bool menu_clear_selection(struct Menu *menu)
+{
+  if (!menu || (menu->num_tagged == 0))
+    return false;
+
+  menu_set_all_tags(menu, false);
+  menu->num_tagged = 0;
+  menu->tag_prefix = false;
+  msgwin_clear_text(NULL);
+  if (menu->win)
+    menu->win->actions |= WA_REPAINT;
+  return true;
+}
+
+/**
+ * menu_selection_done - An action has finished: if it was on the selection, unselect
+ * @param menu Menu
+ * @param rc   What the action returned, e.g. #FR_SUCCESS
+ *
+ * Done, the selection goes, as in webmail.  Cancelled, it stays.
+ */
+void menu_selection_done(struct Menu *menu, int rc)
+{
+  if (!menu || !menu->selection_used)
+    return;
+
+  menu->selection_used = false;
+  if (rc == FR_SUCCESS)
+    menu_clear_selection(menu);
+}
+
+/**
+ * op_tag_all - Select, or unselect, every entry
+ * @param menu Menu
+ * @param op   Operation to perform, e.g. OP_GTG_TAG_ALL
+ * @retval enum #FunctionRetval
+ */
+static int op_tag_all(struct Menu *menu, int op)
+{
+  if (!menu->tag)
+  {
+    mutt_error(_("Tagging is not supported"));
+    return FR_ERROR;
+  }
+
+  if (op == OP_GTG_TAG_ALL)
+    menu_set_all_tags(menu, true);
+  else
+    menu_clear_selection(menu);
+
+  menu_set_prefix(menu);
+  menu->win->actions |= WA_REPAINT;
+  return FR_SUCCESS;
+}
+
+/**
  * menu_abort - User aborted an operation
  * @param menu Menu
  * @retval enum #FunctionRetval
@@ -255,6 +337,10 @@ int menu_tagging_dispatcher(struct MuttWindow *win, const struct KeyEvent *event
       break;
     case OP_GTG_TOGGLE_TAG:
       rc = op_tag(menu, op, event->count);
+      break;
+    case OP_GTG_TAG_ALL:
+    case OP_GTG_UNTAG_ALL:
+      rc = op_tag_all(menu, op);
       break;
     case OP_GTG_APPLY_TO_TAGGED:
       rc = op_tag_prefix(menu, op);

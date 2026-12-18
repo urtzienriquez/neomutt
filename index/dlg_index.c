@@ -1360,6 +1360,14 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
     /* either user abort or timeout */
     if (op < OP_NULL)
     {
+      // Esc: the selection goes
+      if ((op == OP_ABORT) && index_set_all_tags(shared->mailbox_view, false))
+      {
+        priv->tag_prefix = false;
+        msgwin_clear_text(NULL);
+        menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+        continue;
+      }
       if (priv->tag_prefix)
         msgwin_clear_text(NULL);
       continue;
@@ -1440,6 +1448,16 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
 
     if (rc == FR_UNKNOWN)
       km_error_key(mod_data->md_index);
+
+    // An action done on the selection: the selection goes, as in webmail.
+    // Cancelled (no action, an error), it stays.
+    struct MailboxView *mv = shared->mailbox_view;
+    if (mv && mv->selection_used)
+    {
+      mv->selection_used = false;
+      if ((rc == FR_SUCCESS) && index_set_all_tags(mv, false))
+        menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+    }
 
 #ifdef USE_NOTMUCH
     nm_db_debug_check(shared->mailbox);

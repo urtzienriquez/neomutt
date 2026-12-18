@@ -456,6 +456,8 @@ int dlg_compose(struct Email *e, struct Buffer *fcc, uint8_t flags, struct Confi
     event = km_dokey(mod_data->md_compose, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
+    if ((op == OP_ABORT) && menu_clear_selection(menu)) // Esc: the selection goes
+      continue;
     if (op < 0)
       continue;
     if (op == OP_NULL)
@@ -474,6 +476,7 @@ int dlg_compose(struct Email *e, struct Buffer *fcc, uint8_t flags, struct Confi
       rc = menu_function_dispatcher(menu->win, &event);
     if (rc == FR_UNKNOWN)
       rc = global_function_dispatcher(menu->win, &event);
+    menu_selection_done(menu, rc);
   } while (rc != FR_DONE);
   // ---------------------------------------------------------------------------
 

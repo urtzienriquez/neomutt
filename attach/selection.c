@@ -129,7 +129,10 @@ int aa_add_selection(struct AttachPtrArray *aa, struct AttachCtx *actx,
     return -1;
 
   if (use_tagged)
+  {
+    menu->selection_used = true; // once it's done, the selection goes
     return aa_add_tagged(aa, actx);
+  }
 
   const int index = menu_get_index(menu);
   if ((index < 0) || (index >= actx->vcount))

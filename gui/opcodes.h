@@ -248,9 +248,9 @@ const char *opcodes_get_name       (int op);
   /* L10N: Help for Editor Function: <history-search> */ \
   _fmt(OP_EDI_HISTORY_SEARCH,                     N_("View the history list")) \
   /* L10N: Help for Editor Function: <history-select-next-entry> */ \
-  _fmt(OP_EDI_HISTORY_SELECT_NEXT_ENTRY,          N_("Select next newer entry in history list")) \
+  _fmt(OP_EDI_HISTORY_SELECT_NEXT_ENTRY,          N_("Go to the next newer entry in the history list")) \
   /* L10N: Help for Editor Function: <history-select-previous-entry> */ \
-  _fmt(OP_EDI_HISTORY_SELECT_PREVIOUS_ENTRY,      N_("Select next older entry in history list")) \
+  _fmt(OP_EDI_HISTORY_SELECT_PREVIOUS_ENTRY,      N_("Go to the next older entry in the history list")) \
 
 // Editor Readline Functions - Handled by enter_function_dispatcher()
 #define OPS_EDITOR_READLINE(_fmt) \
@@ -376,21 +376,21 @@ const char *opcodes_get_name       (int op);
   /* L10N: Help for Generic Selection Function: <activate-entry> */ \
   _fmt(OP_GSL_ACTIVATE_ENTRY,                     N_("Activate the selected entry")) \
   /* L10N: Help for Generic Selection Function: <select-entry-by-number> */ \
-  _fmt(OP_GSL_SELECT_ENTRY_BY_NUMBER,             N_("Select an entry by its index number")) \
+  _fmt(OP_GSL_SELECT_ENTRY_BY_NUMBER,             N_("Go to an entry by its index number")) \
   /* L10N: Help for Generic Selection Function: <select-first-entry> */ \
-  _fmt(OP_GSL_SELECT_FIRST_ENTRY,                 N_("Select the first entry")) \
+  _fmt(OP_GSL_SELECT_FIRST_ENTRY,                 N_("Go to the first entry")) \
   /* L10N: Help for Generic Selection Function: <select-last-entry> */ \
-  _fmt(OP_GSL_SELECT_LAST_ENTRY,                  N_("Select the last entry")) \
+  _fmt(OP_GSL_SELECT_LAST_ENTRY,                  N_("Go to the last entry")) \
   /* L10N: Help for Generic Selection Function: <select-next-entry> */ \
-  _fmt(OP_GSL_SELECT_NEXT_ENTRY,                  N_("Select the next entry")) \
+  _fmt(OP_GSL_SELECT_NEXT_ENTRY,                  N_("Go to the next entry")) \
   /* L10N: Help for Generic Selection Function: <select-page-bottom> */ \
-  _fmt(OP_GSL_SELECT_PAGE_BOTTOM,                 N_("Select the entry at the bottom of the page")) \
+  _fmt(OP_GSL_SELECT_PAGE_BOTTOM,                 N_("Go to the entry at the bottom of the page")) \
   /* L10N: Help for Generic Selection Function: <select-page-middle> */ \
-  _fmt(OP_GSL_SELECT_PAGE_MIDDLE,                 N_("Select the entry in the middle of the page")) \
+  _fmt(OP_GSL_SELECT_PAGE_MIDDLE,                 N_("Go to the entry in the middle of the page")) \
   /* L10N: Help for Generic Selection Function: <select-page-top> */ \
-  _fmt(OP_GSL_SELECT_PAGE_TOP,                    N_("Select the entry at the top of the page")) \
+  _fmt(OP_GSL_SELECT_PAGE_TOP,                    N_("Go to the entry at the top of the page")) \
   /* L10N: Help for Generic Selection Function: <select-previous-entry> */ \
-  _fmt(OP_GSL_SELECT_PREVIOUS_ENTRY,              N_("Select the previous entry")) \
+  _fmt(OP_GSL_SELECT_PREVIOUS_ENTRY,              N_("Go to the previous entry")) \
 
 // Generic Tagging Functions - Handled by dialog's function dispatcher
 #define OPS_GENERIC_TAG(_fmt) \
@@ -400,12 +400,16 @@ const char *opcodes_get_name       (int op);
   _fmt(OP_GTG_APPLY_TO_TAGGED_BEGIN,              N_("Apply what follows to the selected entries, up to <apply-to-tagged-end>")) \
   /* L10N: Help for Generic Tagging Function: <apply-to-tagged-end> */ \
   _fmt(OP_GTG_APPLY_TO_TAGGED_END,                N_("End marker for <apply-to-tagged-begin>")) \
+  /* L10N: Help for Generic Tagging Function: <tag-all> */ \
+  _fmt(OP_GTG_TAG_ALL,                            N_("Select all")) \
   /* L10N: Help for Generic Tagging Function: <tag-pattern> */ \
-  _fmt(OP_GTG_TAG_PATTERN,                        N_("Select the messages matching a pattern")) \
+  _fmt(OP_GTG_TAG_PATTERN,                        N_("Select the ones matching a pattern")) \
   /* L10N: Help for Generic Tagging Function: <toggle-tag> */ \
-  _fmt(OP_GTG_TOGGLE_TAG,                         N_("Select or unselect the message")) \
+  _fmt(OP_GTG_TOGGLE_TAG,                         N_("Select or unselect")) \
+  /* L10N: Help for Generic Tagging Function: <untag-all> */ \
+  _fmt(OP_GTG_UNTAG_ALL,                          N_("Select none")) \
   /* L10N: Help for Generic Tagging Function: <untag-pattern> */ \
-  _fmt(OP_GTG_UNTAG_PATTERN,                      N_("Unselect the messages matching a pattern")) \
+  _fmt(OP_GTG_UNTAG_PATTERN,                      N_("Unselect the ones matching a pattern")) \
 
 // Generic Tree Functions - Handled by dialog's function dispatcher
 #define OPS_GENERIC_TREE(_fmt) \
@@ -469,9 +473,9 @@ const char *opcodes_get_name       (int op);
   _fmt(OP_IND_COMPOSE_MESSAGE,                    N_("Write a new message")) \
   /* L10N: Help for Index Function: <copy-message-decoded> */ \
   /* L10N: Help for Index Function: <select-next-in-thread> */ \
-  _fmt(OP_IND_SELECT_NEXT_IN_THREAD,              N_("Select the next message of this thread")) \
+  _fmt(OP_IND_SELECT_NEXT_IN_THREAD,              N_("Go to the next message of this thread")) \
   /* L10N: Help for Index Function: <select-previous-in-thread> */ \
-  _fmt(OP_IND_SELECT_PREVIOUS_IN_THREAD,          N_("Select the previous message of this thread")) \
+  _fmt(OP_IND_SELECT_PREVIOUS_IN_THREAD,          N_("Go to the previous message of this thread")) \
   /* L10N: Help for Index Function: <conversation> */ \
   _fmt(OP_IND_CONVERSATION,                       N_("Read the conversation: all its messages, mine too")) \
   /* L10N: Help for Index Function: <copy-message-decoded> */ \
@@ -549,23 +553,23 @@ const char *opcodes_get_name       (int op);
   /* L10N: Help for Index Function: <recall-draft-message> */ \
   _fmt(OP_IND_RECALL_DRAFT_MESSAGE,               N_("Recall a postponed message")) \
   /* L10N: Help for Index Function: <select-next-new-entry> */ \
-  _fmt(OP_IND_SELECT_NEXT_NEW_ENTRY,              N_("Select the next new message")) \
+  _fmt(OP_IND_SELECT_NEXT_NEW_ENTRY,              N_("Go to the next new message")) \
   /* L10N: Help for Index Function: <select-next-new-or-unread-entry> */ \
-  _fmt(OP_IND_SELECT_NEXT_NEW_OR_UNREAD_ENTRY,    N_("Select the next new or unread message")) \
+  _fmt(OP_IND_SELECT_NEXT_NEW_OR_UNREAD_ENTRY,    N_("Go to the next new or unread message")) \
   /* L10N: Help for Index Function: <select-next-undeleted-entry> */ \
-  _fmt(OP_IND_SELECT_NEXT_UNDELETED_ENTRY,        N_("Select the next undeleted message")) \
+  _fmt(OP_IND_SELECT_NEXT_UNDELETED_ENTRY,        N_("Go to the next undeleted message")) \
   /* L10N: Help for Index Function: <select-next-unread-entry> */ \
-  _fmt(OP_IND_SELECT_NEXT_UNREAD_ENTRY,           N_("Select the next unread message")) \
+  _fmt(OP_IND_SELECT_NEXT_UNREAD_ENTRY,           N_("Go to the next unread message")) \
   /* L10N: Help for Index Function: <select-next-unread-mailbox> */ \
   _fmt(OP_IND_SELECT_NEXT_UNREAD_MAILBOX,         N_("Open next mailbox with new mail")) \
   /* L10N: Help for Index Function: <select-previous-new-entry> */ \
-  _fmt(OP_IND_SELECT_PREVIOUS_NEW_ENTRY,          N_("Select the previous new message")) \
+  _fmt(OP_IND_SELECT_PREVIOUS_NEW_ENTRY,          N_("Go to the previous new message")) \
   /* L10N: Help for Index Function: <select-previous-new-or-unread-entry> */ \
-  _fmt(OP_IND_SELECT_PREVIOUS_NEW_OR_UNREAD_ENTRY, N_("Select the previous new or unread message")) \
+  _fmt(OP_IND_SELECT_PREVIOUS_NEW_OR_UNREAD_ENTRY, N_("Go to the previous new or unread message")) \
   /* L10N: Help for Index Function: <select-previous-undeleted-entry> */ \
-  _fmt(OP_IND_SELECT_PREVIOUS_UNDELETED_ENTRY,    N_("Select the previous undeleted message")) \
+  _fmt(OP_IND_SELECT_PREVIOUS_UNDELETED_ENTRY,    N_("Go to the previous undeleted message")) \
   /* L10N: Help for Index Function: <select-previous-unread-entry> */ \
-  _fmt(OP_IND_SELECT_PREVIOUS_UNREAD_ENTRY,       N_("Select the previous unread message")) \
+  _fmt(OP_IND_SELECT_PREVIOUS_UNREAD_ENTRY,       N_("Go to the previous unread message")) \
   /* L10N: Help for Index Function: <select-previous-unread-mailbox> */ \
   _fmt(OP_IND_SELECT_PREVIOUS_UNREAD_MAILBOX,     N_("Open previous mailbox with new mail")) \
   /* L10N: Help for Index Function: <send-pgp-key> */ \
@@ -716,11 +720,11 @@ const char *opcodes_get_name       (int op);
   /* L10N: Help for Pager Function: <toggle-search-highlighting> */ \
   _fmt(OP_PAG_TOGGLE_SEARCH_HIGHLIGHTING,         N_("Show or hide the highlighting of search matches")) \
   /* L10N: Help for Pager Function: <visual-select> */ \
-  _fmt(OP_PAG_VISUAL_SELECT,                      N_("Start or end selecting text")) \
+  _fmt(OP_PAG_VISUAL_SELECT,                      N_("Start or end highlighting text")) \
   /* L10N: Help for Pager Function: <visual-select-line> */ \
-  _fmt(OP_PAG_VISUAL_SELECT_LINE,                 N_("Start or end selecting whole lines")) \
+  _fmt(OP_PAG_VISUAL_SELECT_LINE,                 N_("Start or end highlighting whole lines")) \
   /* L10N: Help for Pager Function: <yank> */ \
-  _fmt(OP_PAG_YANK,                               N_("Copy the selection, or the line, to the clipboard")) \
+  _fmt(OP_PAG_YANK,                               N_("Copy the highlighted text, or the line, to the clipboard")) \
 
 // Pgp Functions - Handled by pgp_function_dispatcher()
 #define OPS_PGP(_fmt) \
@@ -769,7 +773,7 @@ const char *opcodes_get_name       (int op);
   /* L10N: Help for Sidebar Function: <sidebar-search> */ \
   _fmt(OP_SID_SEARCH,                             N_("Fuzzy search the sidebar")) \
   /* L10N: Help for Sidebar Function: <sidebar-select-entry-by-number> */ \
-  _fmt(OP_SID_SELECT_ENTRY_BY_NUMBER,             N_("Select a mailbox by its index number")) \
+  _fmt(OP_SID_SELECT_ENTRY_BY_NUMBER,             N_("Go to a mailbox by its index number")) \
   /* L10N: Help for Sidebar Function: <sidebar-select-first-entry> */ \
   _fmt(OP_SID_SELECT_FIRST_ENTRY,                 N_("Highlight the first mailbox")) \
   /* L10N: Help for Sidebar Function: <sidebar-select-last-entry> */ \

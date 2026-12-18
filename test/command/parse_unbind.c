@@ -209,7 +209,7 @@ static void test_parse_unmacro(void)
     TEST_CHECK(has_keymap("index", "x", OP_MACRO));
     TEST_CHECK(has_keymap("pager", "x", OP_MACRO));
     TEST_CHECK(has_keymap("index", "y", OP_MACRO));
-    TEST_CHECK(has_binding("index", OP_IND_DISPLAY_MESSAGE));
+    TEST_CHECK(has_binding("index", OP_IND_CONVERSATION));
 
     parse_error_reset(pe);
     buf_strcpy(line, commands[i]);
@@ -239,7 +239,7 @@ static void test_parse_unmacro(void)
         TEST_CHECK(!has_keymap("pager", "x", OP_MACRO));
     }
 
-    TEST_CHECK(has_binding("index", OP_IND_DISPLAY_MESSAGE));
+    TEST_CHECK(has_binding("index", OP_IND_CONVERSATION));
     km_cleanup(neomutt_get_module_data(NeoMutt, MODULE_ID_KEY));
   }
 
@@ -348,7 +348,7 @@ static void test_parse_unbind_restore_defaults(void)
   buf_seek(line, 0);
   TEST_CHECK_NUM_EQ(parse_unbind(&UnMacro, line, pc, pe), MUTT_CMD_SUCCESS);
   TEST_CHECK(has_binding("generic", OP_GGL_DISPLAY_HELP));
-  TEST_CHECK(has_binding("index", OP_IND_DISPLAY_MESSAGE));
+  TEST_CHECK(has_binding("index", OP_IND_CONVERSATION));
   km_cleanup(neomutt_get_module_data(NeoMutt, MODULE_ID_KEY));
 
   TEST_CASE("unbind * * does not remove macros");

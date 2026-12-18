@@ -280,7 +280,9 @@ void dlg_attach_mailbox(struct ConfigSubset *sub, struct Mailbox *m,
     event = km_dokey(mod_data->menu_attach, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op == OP_ABORT) // Esc: close, as '-'
+    if ((op == OP_ABORT) && menu_clear_selection(menu)) // Esc: the selection goes first
+      continue;
+    if (op == OP_ABORT) // Esc: close, as 'q'
     {
       op = OP_GDL_EXIT;
       event.op = op;
@@ -299,6 +301,7 @@ void dlg_attach_mailbox(struct ConfigSubset *sub, struct Mailbox *m,
       rc = menu_function_dispatcher(menu->win, &event);
     if (rc == FR_UNKNOWN)
       rc = global_function_dispatcher(menu->win, &event);
+    menu_selection_done(menu, rc);
 
     if (rc == FR_CONTINUE)
     {
@@ -538,7 +541,9 @@ int attach_pane_focus(void)
 
     event = km_dokey(mod_data->menu_attach, GETCH_NONE);
     const int op = event.op;
-    if (op == OP_ABORT) // Esc: close, as '-'
+    if ((op == OP_ABORT) && menu_clear_selection(menu)) // Esc: the selection goes first
+      continue;
+    if (op == OP_ABORT) // Esc: close, as 'q'
     {
       close = true;
       break;
@@ -574,6 +579,7 @@ int attach_pane_focus(void)
       rc = global_function_dispatcher(menu->win, &event);
     if (!Pane.win) // closed meanwhile (the message went): priv went with it
       break;
+    menu_selection_done(menu, rc);
     if (rc == FR_CONTINUE)
       event.op = priv->op;
     if (rc == FR_DONE)

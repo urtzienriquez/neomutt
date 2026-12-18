@@ -555,10 +555,6 @@ int dlg_pager(struct PagerView *pview)
     if (op < OP_NULL)
       continue;
 
-    // q closes help and attachments, but not a message: that's -, or :q
-    if ((op == OP_GDL_EXIT) && (event.ch == 'q') && (pview->mode == PAGER_MODE_EMAIL))
-      continue;
-
     // Ctrl-w h: into the sidebar; Ctrl-w j: into the attachments below
     if ((op == OP_GGL_WINDOW_LEFT) && (pview->mode == PAGER_MODE_EMAIL))
     {

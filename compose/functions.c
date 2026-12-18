@@ -181,58 +181,52 @@ static const struct MenuFuncOp OpCompose[] = { /* map: compose */
 static const struct MenuOpSeq ComposeDefaultBindings[] = { /* map: compose */
   { OP_ATT_ATTACH_FILE,                    "a" },
   { OP_ATT_ATTACH_MESSAGE,                 "A" },
-  { OP_ATT_ATTACH_NEW_MIME,                "n" },
   { OP_ATT_ATTACH_PGP_KEY,                 "\033k" },          // <Alt-k>
-  { OP_ATT_COPY_ATTACHMENT,                "G" },
-  { OP_ATT_DETACH_FILE,                    "D" },
+  { OP_ATT_COPY_ATTACHMENT,                "cg" },             // c...: change an attachment
+  { OP_ATT_DETACH_FILE,                    "d" },              // delete it from the message
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "<keypadenter>" },
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "\n" },             // <Enter>
   { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "\r" },             // <Return>
-  { OP_ATT_EDIT_ATTACHMENT_NAME,           "\017" },           // <Ctrl-O>
-  { OP_ATT_EDIT_CONTENT_DESCRIPTION,       "d" },
-  { OP_ATT_EDIT_CONTENT_ID,                "\033i" },          // <Alt-i>
-  { OP_ATT_EDIT_CONTENT_LANGUAGE,          "\014" },           // <Ctrl-L>
-  { OP_ATT_EDIT_CONTENT_TRANSFER_ENCODING, "\005" },           // <Ctrl-E>
-  { OP_ATS_EDIT_CONTENT_TYPE,              "\024" },           // <Ctrl-T>
-  { OP_ATT_EDIT_MIME,                      "m" },
-  { OP_ATT_FILTER_ATTACHMENT,              "F" },
+  { OP_ATS_DISPLAY_ATTACHMENT_DEFAULT,     "l" },              // open, as in the attachments
+  { OP_ATS_DISPLAY_ATTACHMENT_MAILCAP,     "o" },              // open with its program
+  { OP_GDL_EXIT,                           "h" },              // back, as in the attachments
+  { OP_ATT_EDIT_ATTACHMENT_NAME,           "cn" },
+  { OP_ATT_EDIT_CONTENT_DESCRIPTION,       "cd" },
+  { OP_ATT_EDIT_CONTENT_LANGUAGE,          "cl" },
+  { OP_ATT_EDIT_CONTENT_TRANSFER_ENCODING, "ce" },
+  { OP_ATT_EDIT_MIME,                      "cm" },
+  { OP_ATT_FILTER_ATTACHMENT,              "cf" },
   { OP_ATT_GROUP_ALTERNATIVES,             "&" },
-  { OP_ATT_GROUP_MULTILINGUAL,             "^" },
-  { OP_ATT_GROUP_RELATED,                  "%" },
-  { OP_ATT_MOVE_ATTACHMENT_DOWN,           "J" },
-  { OP_ATT_MOVE_ATTACHMENT_UP,             "K" },
+  { OP_ATT_MOVE_ATTACHMENT_DOWN,           "cj" },
+  { OP_ATT_MOVE_ATTACHMENT_UP,             "ck" },
   { OP_ATS_SAVE_ATTACHMENT,                "C" },
-  { OP_ATT_TOGGLE_DISPOSITION,             "\004" },           // <Ctrl-D>
-  { OP_ATT_TOGGLE_UNLINK,                  "u" },
+  { OP_ATT_TOGGLE_DISPOSITION,             "ci" },             // inline or attachment
+  { OP_ATT_TOGGLE_UNLINK,                  "cu" },             // delete the file once sent
   { OP_ATT_UNGROUP_ATTACHMENTS,            "#" },
-  { OP_ATT_UPDATE_ENCODING,                "U" },
-  { OP_COE_EDIT_BCC,                       "b" },
-  { OP_COE_EDIT_CC,                        "c" },
+  { OP_ATT_UPDATE_ENCODING,                "cU" },
+  { OP_COE_EDIT_BCC,                       "gb" },             // g...: a header
+  { OP_COE_EDIT_CC,                        "gc" },
   { OP_COE_EDIT_FROM,                      "\033f" },          // <Alt-f>
-  { OP_COE_EDIT_REPLY_TO,                  "r" },
-  { OP_COE_EDIT_SENT_MAILBOX,              "f" },
-  { OP_COE_EDIT_SUBJECT,                   "s" },
-  { OP_COE_EDIT_TO,                        "t" },
+  { OP_COE_EDIT_REPLY_TO,                  "gR" },             // gr replies to a list elsewhere
+  { OP_COE_EDIT_SENT_MAILBOX,              "gf" },
+  { OP_COE_EDIT_SUBJECT,                   "gs" },
+  { OP_COE_EDIT_TO,                        "gt" },
   { OP_COM_CHECK_SPELLING,                 "i" },
-  { OP_COM_EDIT_FILE,                      "\033e" },          // <Alt-e>
-  { OP_COM_EDIT_HEADERS,                   "E" },
+  { OP_COM_EDIT_FILE,                      "cE" },             // edit the attached file
   { OP_COM_EDIT_MESSAGE,                   "e" },
   { OP_COM_POSTPONE_MESSAGE,               "P" },
-  { OP_COM_RENAME_FILE_ON_DISK,            "R" },
-  { OP_COM_SAVE_MESSAGE_COPY,              "w" },
-  { OP_COM_SEND_MESSAGE,                   "y" },
+  { OP_COM_RENAME_FILE_ON_DISK,            "cr" },
+  { OP_COM_SEND_MESSAGE,                   "gy" },             // send (y copies, as in the reader)
 #ifdef USE_AUTOCRYPT
-  { OP_COM_VIEW_AUTOCRYPT_OPTIONS,         "o" },
+  { OP_COM_VIEW_AUTOCRYPT_OPTIONS,         "gA" },             // the Security header
 #endif
-  { OP_COM_VIEW_PGP_OPTIONS,               "p" },
-  { OP_COM_VIEW_SMIME_OPTIONS,             "S" },
+  { OP_COM_VIEW_PGP_OPTIONS,               "gp" },
+  { OP_COM_VIEW_SMIME_OPTIONS,             "gS" },
   { OP_COP_PREVIEW_SCROLL_PAGE_DOWN,       "<pagedown>" },
   { OP_COP_PREVIEW_SCROLL_PAGE_UP,         "<pageup>" },
   { OP_GEN_PIPE_ENTRY,                     "|" },
-  { OP_GEN_PRINT_ENTRY,                    "l" },
-  { OP_GGL_FORGET_PASSPHRASE,              "\006" },           // <Ctrl-F>
-  { OP_GTG_TOGGLE_TAG,                     "T" },
-  { OP_IND_DISPLAY_MESSAGE_HEADERS,        "h" },
+  { OP_GEN_PRINT_ENTRY,                    "p" },              // as everywhere
+  { OP_IND_DISPLAY_MESSAGE_HEADERS,        "H" },
   { 0, NULL },
 };
 // clang-format on
@@ -1061,7 +1055,7 @@ static int op_attach_file(struct ComposeFunctionData *fdata, const struct KeyEve
   struct Buffer *fname = buf_pool_get();
   if ((mw_enter_fname(prompt, fname, false, NULL, true, &files, &numfiles,
                       MUTT_SEL_MULTI) == -1) ||
-      buf_is_empty(fname))
+      (buf_is_empty(fname) && (numfiles == 0)))
   {
     for (int i = 0; i < numfiles; i++)
       FREE(&files[i]);
@@ -1069,6 +1063,15 @@ static int op_attach_file(struct ComposeFunctionData *fdata, const struct KeyEve
     FREE(&files);
     buf_pool_release(&fname);
     return FR_NO_ACTION;
+  }
+
+  // A name and no list (typed in the browser, <enter-new-filename>): that file
+  if ((numfiles == 0) && !buf_is_empty(fname))
+  {
+    files = MUTT_MEM_CALLOC(1, char *);
+    expand_path(fname, false);
+    files[0] = buf_strdup(fname);
+    numfiles = 1;
   }
 
   bool error = false;

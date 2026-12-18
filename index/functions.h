@@ -65,6 +65,8 @@ struct IndexFunction
   int flags; ///< Prerequisites for the function, e.g. #CHECK_IN_MAILBOX
 };
 
+struct MailboxView;
+bool index_set_all_tags(struct MailboxView *mv, bool tag);
 int index_function_dispatcher(struct MuttWindow *win, const struct KeyEvent *event);
 bool index_next_undeleted(struct MuttWindow *win_index);
 struct MenuDefinition *index_get_menu_definition(void);

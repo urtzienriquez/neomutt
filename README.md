@@ -9,26 +9,54 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   and newest first (a collapsed thread shows its latest date, and closes again when you
   leave the message), a sidebar with unread counts and an arrow (`$sidebar_indicator_char`, "▶") on the open folder (bold), the status bar on top, a short header
   list, and Esc cancels at once (25 ms unless `$ESCDELAY` is set).
-- **Keys**, as Vim's and webmail's: `Enter` or `o` reads the conversation, `-` goes
-  back (up: from a message to the list, from the list to the folders), `:q` quits (`:q!`
-  without saving; `q` does nothing), `j` `k` `gg` `G` `^d` `^u` `^f` `^b` (as in Vim: the
+- **Keys**, as Vim's and webmail's: `Enter` reads the conversation, `q` goes
+  back (up: from a message to the list, from the list to the folders; it never quits), `:q` quits (`:q!`
+  without saving), `j` `k` `gg` `G` `^d` `^u` `^f` `^b` (as in Vim: the
   highlighted line moves, and the list with it, so it keeps its row; in the reader, the
   cursor), `/` `?` `n` `N`,
-  `s`/`S` sort (keeping/flipping the direction), `L` filter, `x` select (`*a` `*n` `*r` `*u`),
-  `r` `R` `f` `m` reply, all, forward, new, `d` delete (again: undelete; `u` too), `M` move, `C` copy, `F`
+  `s`/`S` sort (keeping/flipping the direction), `L` filter, `Space` select (see below),
+  `r` `R` `f` `m` reply, all, forward, new, `d` delete, `u` undelete, `M` move, `C` copy, `F`
   star, `I`/`U` read/unread, `a` attachments, `za` a thread, `zM` `zR` close or open all (as in Vim), `]]` `[[` next/previous thread (in a conversation: the cursor to the next/previous message, nothing opens or folds), `zt`/`zf` threads
   or a flat list, `E` edit a draft. No key is both a key and the start of others (the
   old `z`, `Z`, `*` and the attachments' `g` were), so nothing waits. A key bound to
-  `noop` does nothing, quietly. `q` closes what opens over the screen (help, attachments,
-  the folders, contacts...), but not the list, a message or one being written. `g?` shows
-  the help: every key here, grouped.
+  `noop` does nothing, quietly. `q` goes back everywhere, never out of NeoMutt; `Esc` cancels.
+  `g?` shows the help: every key here, grouped.
+- **One key, one meaning, on every screen**: `Space` select, `Enter`/`l` open, `h` back
+  out (`q` too), `o` open in its program (mailcap: qutebrowser, zathura, feh...; `O` as
+  text), `s`/`S` sort, `L` filter, `d`/`u` delete/undelete, `C` copy (a message to a
+  folder, an attachment to a file), `p` print, `|` pipe, `H` headers, `za` fold (a thread,
+  an attachment's parts, quoted text), `r` `R` `gr` `f` `b` reply, all, list, forward,
+  bounce, `J`/`K` the conversation's next/previous message, `Ctrl-E`/`Ctrl-Y` scroll a
+  line, `Ctrl-D`/`Ctrl-U` half a page, `Ctrl-F`/`Ctrl-B` a page (as in Vim).
+  Writing a message: `gy` sends, `P` saves the draft; `g` + a header edits it (`gt` To,
+  `gc` Cc, `gb` Bcc, `gR` Reply-To, `gs` Subject, `gf` Fcc, `gp` `gS` `gA` PGP, S/MIME,
+  Autocrypt); `c` + a letter changes the attachment (`cd` description, `cn` name, `ce`
+  encoding, `cl` language, `ci` inline or attachment, `cu` delete the file once sent,
+  `cU` update the encoding, `cf` filter, `cm` edit with mailcap, `cE` edit the file, `cr`
+  rename it, `cg` take a copy, `cj`/`ck` move it down/up); `a`/`A` attach a file/message,
+  `e` edit, `i` spell check, `&`/`#` group/ungroup. The reader's cursor keys (`w` `b` `e`
+  `0` `$`...) and text fields are the only places letters mean something else; `Space`
+  does nothing in the reader. Rare functions with no key that fits everywhere are
+  unbound, and stay available as `:exec <function>` (or bind them): subscribe,
+  unsubscribe, toggle-subscribed, create-mailbox, rename-mailbox,
+  enter-new-filename, goto-parent (`h` does it), skip-quoted-text,
+  select-tree-parent-entry, show-version, forget-passphrase, attach-new-mime, edit-content-type, edit-content-id,
+  group-related, group-multilingual, save-message-copy (compose `w`), edit-headers
+  (`e` with `$edit_headers`), append-address-query, toggle-search-highlighting (`Esc`).
+- **Several at once, the same on every list** (messages, contacts, files, attachments,
+  drafts): `Space` selects or unselects, `*a` all, `*n` none, `*p` by a pattern (in the
+  messages also `*r` read, `*u` unread; `Alt-t` a whole thread). With something
+  selected, what you do is done to the selection (no `;` needed); once done, the
+  selection goes, and `Esc` clears it at any time. Where you choose (files to attach,
+  contacts), `Enter` takes the selection (on a folder, it opens the folder); `Esc` or
+  `q` choose nothing.
 - **Cursor in the reader** (`pager/cursor.c`, `$pager_cursor`): `hjkl`, `w` `b` `e`,
-  `0` `$`, `gg` `G`, counts (`5j`); `v` and `V` select, `y` copies the selection (or the
+  `0` `$`, `gg` `G`, counts (`5j`); `v` and `V` highlight text, `y` copies it (or the
   line) to the clipboard through the terminal (OSC 52). A search puts it on the match;
-  `Esc` clears the selection, then the search's highlighting. The cursor is the terminal's own.
+  `Esc` clears the highlighted text, then the search's highlighting. The cursor is the terminal's own.
 - **`%{thread-authors}`**: on a collapsed thread, everyone who wrote in it
   ("Ana, John, me"); elsewhere the sender.
-- **Conversations** (`pager/conversation.c`): `Enter` or `o` shows the whole
+- **Conversations** (`pager/conversation.c`): `Enter` shows the whole
   conversation on one page, as webmail does, my replies included: oldest first, what's
   read folded to one line, the rest and the latest open; the cursor on the message it
   opens on, the folded ones above in sight. Each message starts with who wrote it (name
@@ -41,7 +69,7 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   application/pdf · 100K" (`$conversation_attach_char`); Enter on it
   opens it (signatures and errors stay as they are). `H`
   shows all headers, `a` the attachments; `r` `R` `f` `d` `F`... work on the message
-  under the cursor. `-` goes back to the list, which never moved. My replies come from
+  under the cursor. `q` goes back to the list, which never moved. My replies come from
   `$conversation_mailbox` (e.g. Proton Bridge's "All Mail"; else `$record`), opened
   read-only on a connection of its own, once, and only when a thread shows signs of
   messages elsewhere.
@@ -53,12 +81,13 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
 - **The cursor stays put** (`$resolve` is off): starring, deleting, selecting or marking
   a message doesn't move to another one; only `j` `k`... move it.
 - **`Esc` closes** any list that opens over the screen (contacts from Tab, attachments,
-  folders, drafts...), as `-` does; leaving its prompt as it was.
+  folders, drafts...), as `q` does; leaving its prompt as it was. With something
+  selected, it unselects first.
 - **Panels, as Vim's windows**: `Ctrl-w h` goes into the sidebar (`j` `k` `gg` `G` move
-  the arrow, `Enter` or `l` opens the folder, `Ctrl-w l`, `-` or `Esc` go back); in a
+  the arrow, `Enter` or `l` opens the folder, `Ctrl-w l`, `q` or `Esc` go back); in a
   conversation, `a` opens the message's attachments in a pane below it, the message
-  still in sight: `l`/`Enter` opens one, `s` saves, `Ctrl-w k` goes back up (the pane
-  stays; `Ctrl-w j` returns to it), `-` closes it.
+  still in sight: `l`/`Enter` opens one, `o` in its program, `C` saves, `Ctrl-w k` goes back up (the pane
+  stays; `Ctrl-w j` returns to it), `q` closes it.
 - **Viewers in the background** (`$attach_view_background`): a mailcap viewer with a
   window of its own (no `needsterminal`; zathura, feh, imv...) starts and NeoMutt carries
   on; its temporary file goes when it closes. Terminal viewers wait, as before.

@@ -1469,7 +1469,7 @@ static const char *marker_inner(const char *line, size_t len, size_t *ilen)
  */
 static bool conv_looks_ours(const char *line, size_t len)
 {
-  static const char *const starts[] = { "─", "▾", "▸", "━", "—" };
+  static const char *const starts[] = { "─", "▼", "▶", "━", "—" };
   for (size_t i = 0; i < countof(starts); i++)
   {
     const size_t n = strlen(starts[i]);
@@ -2034,7 +2034,7 @@ static void addr_fit(struct Buffer *buf, const char *mailbox, int width, bool br
 /**
  * put_header_line - Write the first line of a message: who, and when
  *
- * ▾ Ana García <ana@x.org> ★                          Thu 17 Dec 2026, 11:00
+ * ▼ Ana García <ana@x.org> ★                          Thu 17 Dec 2026, 11:00
  *
  * The name is bold; what doesn't fit is cut, the name last.
  */
@@ -2074,7 +2074,7 @@ static void put_header_line(FILE *fp, struct ConvEntry *ce, struct Email *e, int
   if (buf_is_empty(name) && buf_is_empty(mbox))
     buf_addstr(name, _("(nobody)"));
 
-  fputs(ce->expanded ? "▾ " : "▸ ", fp);
+  fputs(ce->expanded ? "▼ " : "▶ ", fp);
   int room = MAX(width - 2 - flags_w - 2 - date_w, 10); // name, address
   int used = 2;
   if (buf_is_empty(mbox))
@@ -2246,13 +2246,13 @@ static bool conv_render(struct Conversation *conv, const char *path, int cols)
       ce->trail_offset = ftello(fp);
       if (ce->show_trail)
       {
-        fprintf(fp, _("▾ ··· quoted text\n"));
+        fprintf(fp, _("▼ ··· quoted text\n"));
         fputs(ce->trail, fp);
         ce->trail_end = ftello(fp);
       }
       else
       {
-        fprintf(fp, ngettext("▸ ··· quoted text (%d line)\n", "▸ ··· quoted text (%d lines)\n",
+        fprintf(fp, ngettext("▶ ··· quoted text (%d line)\n", "▶ ··· quoted text (%d lines)\n",
                              ce->trail_lines), ce->trail_lines);
         ce->trail_end = ftello(fp);
         if (ce->trail_kept)
