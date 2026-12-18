@@ -87,6 +87,7 @@
 #include "mx.h"
 #include "nntp/adata.h"
 #include "nntp/module_data.h"
+#include "pager/conversation.h"
 #include "private_data.h"
 #include "shared_data.h"
 #include "status.h"
@@ -485,7 +486,10 @@ static void update_index_threaded(struct MailboxView *mv, enum MxStatus check, i
   {
     if (check == MX_STATUS_REOPENED)
     {
-      mv->collapsed = false;
+      // Read again (changed elsewhere: a message moved or deleted there).  The
+      // threads are shown collapsed ($collapse_all): they stay so
+      const bool c_collapse_all = cs_subset_bool(m->sub, "collapse_all");
+      mv->collapsed = c_collapse_all;
       mutt_thread_collapse(mv->threads, mv->collapsed);
       mutt_set_vnum(m);
     }
@@ -1263,6 +1267,25 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
 
       index_shared_data_set_email(shared, mutt_get_virt_email(shared->mailbox,
                                                               menu_get_index(priv->menu)));
+    }
+
+    // The conversations in $conversation_mailbox: the list counts their messages
+    if (shared->mailbox && mutt_using_threads() &&
+        conversation_map_update(shared->mailbox, false))
+    {
+      // The threads are grouped as the conversations are: again.  The cursor
+      // stays with its message, but on the first line if it was there (just
+      // opened: the newest conversation)
+      if (shared->mailbox_view && (shared->mailbox->msg_count != 0))
+      {
+        const bool at_top = (menu_get_index(priv->menu) == 0);
+        resort_index(shared->mailbox_view, priv->menu);
+        if (at_top)
+          menu_set_index(priv->menu, 0);
+        index_shared_data_set_email(shared, mutt_get_virt_email(shared->mailbox,
+                                                                menu_get_index(priv->menu)));
+      }
+      menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
     }
 
     if (!shared->attach_msg)

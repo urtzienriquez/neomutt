@@ -436,6 +436,9 @@ static const char *header_key(const char *text, const struct QLine *l, size_t *k
 
 /**
  * is_from_header - "From: Ana <ana@x.org>", with more headers under it, a "Subject:" too?
+ *
+ * A header can go on over several lines (a long "Cc:", wrapped): those are
+ * part of it.  Three headers at least, a "Subject:" among them.
  */
 static bool is_from_header(const char *text, const struct QLine *lines, int i, int end)
 {
@@ -445,13 +448,23 @@ static bool is_from_header(const char *text, const struct QLine *lines, int i, i
     return false;
   int count = 1;
   bool subject = false;
-  for (int k = i + 1; (k < end) && (k < i + 8); k++)
+  int cont = 0; // lines in a row that go on the header above (a long "Cc:", wrapped)
+  for (int k = i + 1; (k < end) && (k < i + 40); k++)
   {
+    if (lines[k].blank || (lines[k].depth != lines[i].depth))
+      break; // the end of the headers
     key = header_key(text, &lines[k], &klen);
     if (!key)
-      break;
+    {
+      if (++cont > 8)
+        break; // not a header block
+      continue;
+    }
+    cont = 0;
     count++;
     subject |= equals_any(key, klen, SubjectWords);
+    if (subject)
+      break;
   }
   return (count >= 3) && subject;
 }

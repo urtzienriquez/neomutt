@@ -72,6 +72,9 @@ struct ConfigDef GuiVars[] = {
   { "strict_threads", DT_BOOL, false, 0, NULL,
     "Thread messages using 'In-Reply-To' and 'References' headers"
   },
+  { "thread_subject_split", DT_BOOL, false, 0, NULL,
+    "Start a thread where a reply changes the subject (as Proton's conversations)"
+  },
   { "thread_received", DT_BOOL, false, 0, NULL,
     "Sort threaded messages by their received date"
   },

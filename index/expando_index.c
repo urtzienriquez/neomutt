@@ -54,6 +54,7 @@
 #include "expando/lib.h"
 #include "hooks/lib.h"
 #include "ncrypt/lib.h"
+#include "pager/conversation.h"
 #include "muttlib.h"
 #include "mx.h"
 #include "subjectrx.h"
@@ -323,13 +324,23 @@ static const struct Email *thread_date_email(const struct Email *e)
   if (!e || !e->thread || !e->collapsed || (e->num_hidden < 2) || !mutt_using_threads())
     return e;
 
-  const struct Email *newest = e;
+  // The whole thread: its row may be a reply, under the place of a missing
+  // first message, with the rest of the thread beside it
+  const struct Email *newest = e; // newest not deleted (on its way to the trash)
+  const struct Email *newest_any = e;
   const struct MuttThread *top = e->thread;
+  while (top->parent)
+    top = top->parent;
   const struct MuttThread *t = top;
   while (t)
   {
-    if (t->message && (thread_msg_date(t->message) > thread_msg_date(newest)))
+    if (t->message && (thread_msg_date(t->message) > thread_msg_date(newest_any)))
+      newest_any = t->message;
+    if (t->message && !t->message->deleted &&
+        (newest->deleted || (thread_msg_date(t->message) > thread_msg_date(newest))))
+    {
       newest = t->message;
+    }
     if (t->child)
     {
       t = t->child;
@@ -341,7 +352,7 @@ static const struct Email *thread_date_email(const struct Email *e)
       break;
     t = t->next;
   }
-  return newest;
+  return newest->deleted ? newest_any : newest; // all deleted: as it was
 }
 
 /**
@@ -1077,6 +1088,29 @@ static void thread_author_short_name(const struct Address *a, char *buf, size_t 
 }
 
 /**
+ * conv_thread_line - Is this line a whole thread?
+ *
+ * A collapsed thread (whose line is its first message, even if it isn't the
+ * top: the top may be missing, or one put there for the subject), or a message
+ * with nothing else in its thread here.
+ */
+static bool conv_thread_line(const struct Email *e)
+{
+  if (!e->thread)
+    return false;
+  if (e->collapsed && (e->num_hidden > 1))
+    return true;
+  const struct MuttThread *top = e->thread;
+  while (top->parent)
+    top = top->parent;
+  // Alone: the thread is this message, maybe under an empty (missing) top
+  const struct MuttThread *t = top;
+  while (t && !t->message && t->child && !t->child->next)
+    t = t->child;
+  return (t == e->thread) && !t->child;
+}
+
+/**
  * email_thread_authors - Index: Authors of a collapsed thread - Implements ::get_string_t - @ingroup expando_get_string_api
  *
  * On a collapsed thread, everyone who wrote in it ("Ana, John, me"), in thread
@@ -1093,9 +1127,15 @@ static void email_thread_authors(const struct ExpandoNode *node, void *data,
   if (flags & MUTT_FORMAT_INDEX)
     node_expando_set_color(node, MT_COLOR_INDEX_AUTHOR);
 
-  const bool collapsed = mutt_using_threads() && e->collapsed && (e->num_hidden > 1);
-  if (!collapsed || !e->thread)
+  // The line of a whole thread (collapsed, or a message alone): everyone in its
+  // conversation, in all folders, as webmail shows it
+  const bool thread_line = mutt_using_threads() && conv_thread_line(e);
+  struct ConvAuthorArray authors = ARRAY_HEAD_INITIALIZER;
+  if (thread_line && (flags & MUTT_FORMAT_INDEX))
+    conversation_authors(efi->mailbox, efi->email, &authors);
+  if (ARRAY_SIZE(&authors) < 2)
   {
+    ARRAY_FREE(&authors);
     const struct Address *from = e->env ? TAILQ_FIRST(&e->env->from) : NULL;
     if (mutt_addr_name_misleads(from) && !mutt_addr_is_user(from))
     {
@@ -1112,33 +1152,21 @@ static void email_thread_authors(const struct ExpandoNode *node, void *data,
   char names[MAX_AUTHORS][MAX_AUTHOR_LEN];
   int name_count = 0;
 
-  // Walk the thread under this (collapsed) message, depth first
-  struct MuttThread *top = e->thread;
-  struct MuttThread *t = top;
-  while (t && (name_count < MAX_AUTHORS))
+  // First message first, each name once
+  struct ConvAuthor *ca = NULL;
+  ARRAY_FOREACH(ca, &authors)
   {
-    if (t->message && t->message->env)
-    {
-      char name[MAX_AUTHOR_LEN] = { 0 };
-      thread_author_short_name(TAILQ_FIRST(&t->message->env->from), name, sizeof(name));
-      bool seen = (name[0] == '\0');
-      for (int i = 0; !seen && (i < name_count); i++)
-        seen = mutt_istr_equal(names[i], name);
-      if (!seen)
-        mutt_str_copy(names[name_count++], name, MAX_AUTHOR_LEN);
-    }
-
-    if (t->child)
-    {
-      t = t->child;
-      continue;
-    }
-    while ((t != top) && !t->next)
-      t = t->parent;
-    if (t == top)
+    if (name_count >= MAX_AUTHORS)
       break;
-    t = t->next;
+    char name[MAX_AUTHOR_LEN] = { 0 };
+    thread_author_short_name(ca->addr, name, sizeof(name));
+    bool seen = (name[0] == '\0');
+    for (int i = 0; !seen && (i < name_count); i++)
+      seen = mutt_istr_equal(names[i], name);
+    if (!seen)
+      mutt_str_copy(names[name_count++], name, MAX_AUTHOR_LEN);
   }
+  ARRAY_FREE(&authors);
 
   for (int i = 0; i < name_count; i++)
   {
@@ -1158,6 +1186,31 @@ static long email_thread_count(const struct ExpandoNode *node, void *data, MuttF
   struct Mailbox *m = efi->mailbox;
 
   return mutt_messages_in_thread(m, e, MIT_NUM_MESSAGES);
+}
+
+/**
+ * email_conversation_count_num - Index: Messages in the conversation, all folders - Implements ::get_number_t - @ingroup expando_get_number_api
+ *
+ * On the line of a whole thread (collapsed, or a message alone), as webmail
+ * counts it: its messages here and those linked to them in
+ * $conversation_mailbox (mine in Sent, the archived ones), each once.
+ * Messages put in the thread only for their subject don't count.  0 elsewhere.
+ */
+static long email_conversation_count_num(const struct ExpandoNode *node,
+                                         void *data, MuttFormatFlags flags)
+{
+  const struct EmailFormatInfo *efi = data;
+  struct Email *e = efi->email;
+  if (!e || !(flags & MUTT_FORMAT_INDEX) || !mutt_using_threads() || !e->thread)
+    return 0;
+  if (!conv_thread_line(e))
+    return 0;
+
+  const int count = conversation_count(efi->mailbox, e);
+  if (count <= 1)
+    return 0;
+  node_expando_set_color(node, MT_COLOR_INDEX_COLLAPSED);
+  return count;
 }
 
 /**
@@ -1872,6 +1925,7 @@ const struct ExpandoRenderCallback IndexRenderCallbacks[] = {
   { ED_EMAIL,    ED_EMA_TAGS,                email_tags,                NULL },
   { ED_EMAIL,    ED_EMA_TAGS_TRANSFORMED,    email_tags_transformed,    NULL },
   { ED_EMAIL,    ED_EMA_THREAD_AUTHORS,      email_thread_authors,      NULL },
+  { ED_EMAIL,    ED_EMA_CONVERSATION_COUNT,  NULL,                      email_conversation_count_num },
   { ED_EMAIL,    ED_EMA_THREAD_COUNT,        NULL,                      email_thread_count },
   { ED_EMAIL,    ED_EMA_THREAD_HIDDEN_COUNT, email_thread_hidden_count, email_thread_hidden_count_num },
   { ED_EMAIL,    ED_EMA_THREAD_NUMBER,       NULL,                      email_thread_number },

@@ -328,6 +328,7 @@ static bool config_check_sort(const char *option)
     { "sort_re",           R_RESORT | R_RESORT_INIT },
     { "strict_threads",    R_RESORT | R_RESORT_INIT },
     { "thread_received",   R_RESORT | R_RESORT_INIT },
+    { "thread_subject_split", R_RESORT | R_RESORT_INIT },
     { "use_threads",       R_RESORT                 },
     { NULL, 0 },
     // clang-format on

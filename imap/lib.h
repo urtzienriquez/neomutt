@@ -75,6 +75,8 @@ struct stat;
 /* imap.c */
 int imap_access(const char *path);
 enum MxStatus imap_check_mailbox(struct Mailbox *m, bool force);
+enum MxStatus imap_check_mailbox_now(struct Mailbox *m);
+void imap_hold_expunges(struct Mailbox *m);
 int imap_delete_mailbox(struct Mailbox *m, char *path);
 enum MxStatus imap_sync_mailbox(struct Mailbox *m, bool expunge, bool close);
 int imap_path_status(const char *path, bool queue);

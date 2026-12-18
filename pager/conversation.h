@@ -28,6 +28,7 @@
 #include <time.h>
 #include "mutt/lib.h"
 
+struct Address;
 struct Email;
 struct IndexSharedData;
 struct KeyEvent;
@@ -60,6 +61,16 @@ struct ConvEntry
   LOFF_T head;             ///< Where its header line is
 };
 ARRAY_HEAD(ConvEntryArray, struct ConvEntry);
+
+/**
+ * struct ConvAuthor - Someone who wrote in a conversation
+ */
+struct ConvAuthor
+{
+  const struct Address *addr; ///< Their address
+  time_t date;                ///< Their first message
+};
+ARRAY_HEAD(ConvAuthorArray, struct ConvAuthor);
 
 /**
  * struct Conversation - A conversation, as the reader shows it
@@ -99,5 +110,8 @@ bool conversation_op_on_message(int op);
 void conversation_pager_refresh(struct PagerPrivateData *priv);
 void conversation_pager_resized(struct PagerPrivateData *priv);
 void conversation_cleanup     (void);
+void conversation_authors     (struct Mailbox *m_cur, struct Email *e, struct ConvAuthorArray *authors);
+int  conversation_count       (struct Mailbox *m_cur, struct Email *e);
+bool conversation_map_update  (struct Mailbox *m_cur, bool force);
 
 #endif /* MUTT_PAGER_CONVERSATION_H */

@@ -28,10 +28,13 @@
  * and the latest are open; Enter (or o) opens or folds the one under the
  * cursor, J and K go to the next and previous message.
  *
- * My replies usually aren't in the mailbox being read (Inbox), but in another
- * ($conversation_mailbox, e.g. Proton Bridge's "All Mail", else $record).  That
- * one is opened read-only, once, on its own connection, so the list stays as
- * it is; it is only looked at when a thread shows signs of messages elsewhere.
+ * Much of a conversation usually isn't in the mailbox being read (Inbox): my
+ * replies are in Sent, others were archived.  As webmail does, they're taken
+ * from another folder ($conversation_mailbox, e.g. Proton Bridge's "All Mail"),
+ * opened once on its own connection, so the list stays as it is.  Every message
+ * there linked to the thread (Message-ID, References, In-Reply-To) is in the
+ * conversation, whoever wrote it; the list shows how many there are, see
+ * conversation_count().  A message with only the same subject isn't.
  *
  * Functions of the list (reply, forward, delete, ...) work on the message
  * under the cursor, or on the nearest one of the list's mailbox.
@@ -68,51 +71,167 @@
 #include "mx.h"
 #include "private_data.h"
 
-/// The mailbox with my replies, open read-only on its own connection
 static void conv_clean(char *s);
+struct ConvMap;
+static void convmap_free(struct ConvMap **ptr);
+/// The conversation map, for the list's mailbox
+static struct ConvMap *ConvMapCur = NULL;
 
-static struct Mailbox *ConvSource = NULL;
-/// A message's hooks ran (for its text): the opened one's go back after
-static bool ConvHooksRun = false;
-/// Its path, as configured (the IMAP code rewrites the mailbox's own)
-static char *ConvSourcePath = NULL;
 
 /**
- * conversation_cleanup - Close the mailbox with my replies
+ * struct ConvFolder - A folder kept open in the background, on its own connection
  */
-void conversation_cleanup(void)
+struct ConvFolder
 {
-  if (!ConvSource)
+  struct Mailbox *mailbox; ///< Open, or NULL
+  char *path;              ///< Its path, as configured (the IMAP code rewrites the mailbox's own)
+};
+
+/// The folder with all mail ($conversation_mailbox, else $record): the rest of the conversations
+static struct ConvFolder ConvAll = { 0 };
+/// The trash ($trash): what's in it isn't in conversations any more, as in Proton
+static struct ConvFolder ConvTrash = { 0 };
+/// A message's hooks ran (for its text): the opened one's go back after
+static bool ConvHooksRun = false;
+
+/// The folder with all mail (for those reading the conversation)
+#define ConvSource (ConvAll.mailbox)
+
+/**
+ * conv_folder_close - Close a background folder
+ */
+static void conv_folder_close(struct ConvFolder *cf)
+{
+  if (!cf->mailbox)
     return;
-  struct Account *a = ConvSource->account;
-  ConvSource->visible = true; // stay in the account, which frees it
+  struct Mailbox *m = cf->mailbox;
+  struct Account *a = m->account;
+  m->visible = true; // stay in the account, which frees it
   // Closing it must not send IMAP's CLOSE: it removes, for good, what's marked
   // deleted there (by another program, maybe a moment ago).  NeoMutt skips it
   // when it counts deleted messages; the connection is logged out just after.
-  ConvSource->msg_deleted = MAX(ConvSource->msg_deleted, 1);
-  while (ConvSource->opened > 0)
-    mx_fastclose_mailbox(ConvSource, true);
+  m->msg_deleted = MAX(m->msg_deleted, 1);
+  while (m->opened > 0)
+    mx_fastclose_mailbox(m, true);
   account_free(&a); // frees the mailbox, and the connection
-  ConvSource = NULL;
-  FREE(&ConvSourcePath);
+  cf->mailbox = NULL;
+  FREE(&cf->path);
 }
 
 /**
- * conv_source - Get the mailbox with my replies
+ * conversation_cleanup - Close the folders kept open for conversations
+ */
+void conversation_cleanup(void)
+{
+  convmap_free(&ConvMapCur);
+  conv_folder_close(&ConvAll);
+  conv_folder_close(&ConvTrash);
+}
+
+/**
+ * conv_folder_purge - Take out of a background folder the messages gone from it
+ * @param m Mailbox
+ *
+ * What a folder's view does when its folder changes (update_tables()), and a
+ * folder in the background has none.  An IMAP message expunged on the server
+ * is only marked (deleted, its IMAP data freed): left there, the next expunge
+ * would read that data.  A Maildir message whose file went: marked deleted
+ * and purged.
+ */
+static void conv_folder_purge(struct Mailbox *m)
+{
+  int j = 0;
+  m->msg_deleted = 0;
+  m->msg_tagged = 0;
+  m->msg_flagged = 0;
+  m->msg_unread = 0;
+  m->msg_new = 0;
+  for (int i = 0; i < m->msg_count; i++)
+  {
+    struct Email *e = m->emails[i];
+    if (!e)
+      break;
+    const bool gone = (m->type == MUTT_IMAP) ? !e->edata : (e->deleted && e->purge);
+    if (gone)
+    {
+      mailbox_size_sub(m, e);
+      if (m->subj_hash && e->env && e->env->real_subj)
+        mutt_hash_delete(m->subj_hash, e->env->real_subj, e);
+      if (m->id_hash && e->env && e->env->message_id)
+        mutt_hash_delete(m->id_hash, e->env->message_id, e);
+      mutt_label_hash_remove(m, e);
+      mailbox_gc_add(e); // freed later, as the view does: nothing may hold it now
+      m->emails[i] = NULL;
+      continue;
+    }
+    if (i != j)
+    {
+      m->emails[j] = e;
+      m->emails[i] = NULL;
+    }
+    e->msgno = j;
+    if (e->deleted)
+      m->msg_deleted++;
+    if (e->tagged)
+      m->msg_tagged++;
+    if (e->flagged)
+      m->msg_flagged++;
+    if (!e->read)
+    {
+      m->msg_unread++;
+      if (!e->old)
+        m->msg_new++;
+    }
+    j++;
+  }
+  if (j != m->msg_count)
+    mutt_debug(LL_DEBUG1, "conversation: %d gone from %s\n", m->msg_count - j, mailbox_path(m));
+  m->msg_count = j;
+}
+
+/**
+ * conv_folder_check - Catch up with a background folder: on the server, now
+ * @retval true It's still there
+ */
+static bool conv_folder_check(struct Mailbox *m)
+{
+  conv_folder_purge(m); // gone since (applied by the keep-alive, or a reconnection)
+  enum MxStatus rc;
+  if (m->type == MUTT_IMAP)
+  {
+    rc = imap_check_mailbox_now(m); // holds expunges again, after
+  }
+  else
+  {
+    m->last_checked = 0; // not only every $mail_check seconds: the caller says when
+    rc = mx_mbox_check(m);
+  }
+  conv_folder_purge(m);
+  return rc != MX_STATUS_ERROR;
+}
+
+/**
+ * conv_folder_get - Open a folder in the background, or catch up with it
+ * @param cf    Folder
+ * @param cfg   Its path, from the config
  * @param m_cur The list's mailbox
+ * @param msg   What to say while it opens
  * @retval ptr  Mailbox, open
  * @retval NULL None, or it is the list's mailbox
  */
-static struct Mailbox *conv_source(struct Mailbox *m_cur)
+static struct Mailbox *conv_folder_get(struct ConvFolder *cf, const char *cfg,
+                                       struct Mailbox *m_cur, const char *msg)
 {
-  const char *c_mailbox = cs_subset_string(NeoMutt->sub, "conversation_mailbox");
-  if (!c_mailbox)
-    c_mailbox = cs_subset_string(NeoMutt->sub, "record");
-  if (!c_mailbox || !m_cur)
+  if (!cfg || !m_cur)
+  {
+    if (cf->mailbox)
+      convmap_free(&ConvMapCur); // it refers to the folder
+    conv_folder_close(cf);
     return NULL;
+  }
 
   struct Buffer *path = buf_pool_get();
-  buf_strcpy(path, c_mailbox);
+  buf_strcpy(path, cfg);
   expand_path(path, false);
   struct Mailbox *m = mailbox_new();
   buf_copy(&m->pathbuf, path);
@@ -126,17 +245,19 @@ static struct Mailbox *conv_source(struct Mailbox *m_cur)
   }
 
   // Already open: just catch up with it
-  if (ConvSource && mutt_str_equal(ConvSourcePath, m->realpath))
+  if (cf->mailbox && mutt_str_equal(cf->path, m->realpath))
   {
     mailbox_free(&m);
-    if (mx_mbox_check(ConvSource) == MX_STATUS_ERROR)
+    if (!conv_folder_check(cf->mailbox))
     {
-      conversation_cleanup();
+      convmap_free(&ConvMapCur); // it refers to the folder
+      conv_folder_close(cf);
       return NULL;
     }
-    return ConvSource;
+    return cf->mailbox;
   }
-  conversation_cleanup();
+  convmap_free(&ConvMapCur);
+  conv_folder_close(cf);
   char *wanted = mutt_str_dup(m->realpath);
 
   // An account of its own: a connection of its own, and not in the sidebar
@@ -151,7 +272,7 @@ static struct Mailbox *conv_source(struct Mailbox *m_cur)
     account_free(&a);
     return NULL;
   }
-  mutt_message(_("Looking for the rest of the conversation..."));
+  mutt_message("%s", msg);
   mutt_refresh();
   // Not read-only: what's read here is read there too (one message, many folders)
   if (!mx_mbox_open(m, MUTT_QUIET))
@@ -161,9 +282,37 @@ static struct Mailbox *conv_source(struct Mailbox *m_cur)
     return NULL;
   }
   mutt_clear_error();
-  ConvSource = m;
-  ConvSourcePath = wanted;
+  if (m->type == MUTT_IMAP)
+    imap_hold_expunges(m); // its messages stay, see conv_folder_check()
+  cf->mailbox = m;
+  cf->path = wanted;
   return m;
+}
+
+/**
+ * conv_source - Get the folder with all mail
+ * @param m_cur The list's mailbox
+ * @retval ptr  Mailbox, open
+ * @retval NULL None, or it is the list's mailbox
+ */
+static struct Mailbox *conv_source(struct Mailbox *m_cur)
+{
+  const char *c_mailbox = cs_subset_string(NeoMutt->sub, "conversation_mailbox");
+  if (!c_mailbox)
+    c_mailbox = cs_subset_string(NeoMutt->sub, "record");
+  return conv_folder_get(&ConvAll, c_mailbox, m_cur, _("Looking for the rest of the conversation..."));
+}
+
+/**
+ * conv_trash - Get the trash
+ * @param m_cur The list's mailbox
+ * @retval ptr  Mailbox, open
+ * @retval NULL None, or it is the list's mailbox (the trash is being read)
+ */
+static struct Mailbox *conv_trash(struct Mailbox *m_cur)
+{
+  return conv_folder_get(&ConvTrash, cs_subset_string(NeoMutt->sub, "trash"),
+                         m_cur, _("Looking in the trash..."));
 }
 
 /**
@@ -177,6 +326,7 @@ static void conv_source_save_read(void)
   struct Mailbox *m = ConvSource;
   if (!m || !m->changed || m->readonly)
     return;
+  conv_folder_purge(m); // no message gone from it may be synced
 
   bool any_deleted = false;
   for (int i = 0; i < m->msg_count; i++)
@@ -190,7 +340,10 @@ static void conv_source_save_read(void)
   }
 
   if (m->type == MUTT_IMAP)
+  {
     imap_sync_mailbox(m, false, false); // flags only, never EXPUNGE
+    imap_hold_expunges(m);               // syncing allows them anytime
+  }
   else if (!any_deleted)
     mx_mbox_sync(m);
 }
@@ -289,72 +442,822 @@ static void conv_add(struct Conversation *conv, struct Mailbox *m, struct Email 
   ARRAY_ADD(&conv->entries, ce);
 }
 
+// -----------------------------------------------------------------------------
+// The conversation map: which messages of the other folder go together
+//
+// As Proton groups a conversation, whatever folder its messages are in: those
+// with the same subject (without "Re:", "TR:", ...) that are linked by
+// References or In-Reply-To; and chains of them with the same subject whose
+// first messages have the same sender and a recipient in common.  A reply that
+// changes the subject starts a conversation of its own.  Built
+// once from the whole folder (union-find), so the list can show each
+// conversation's size, and the reader gather it, quickly.
+
 /**
- * struct ConvIds - What a conversation's messages are, and refer to, to look up at once
+ * struct ConvNode - A Message-ID, of a message there or one that's referred to
  */
-struct ConvIds
+struct ConvNode
 {
-  struct HashTable *ids;  ///< Message-IDs of its messages
-  struct HashTable *refd; ///< Message-IDs its messages refer to
+  struct ConvNode *parent;          ///< Union-find: towards the conversation's root
+  int size;                         ///< In a root: messages there in the conversation
+  bool present;                     ///< A message there has this Message-ID
+  char *key;                        ///< Its subject, see email_subject_key() (if present)
+  const struct Email *first;        ///< While building: in a root, its chain's first message
+  struct ConvAuthorArray *authors;  ///< In a root: who wrote in it (copies), first message first
+};
+ARRAY_HEAD(ConvNodeArray, struct ConvNode *);
+
+/**
+ * struct ConvMap - The conversations of the other folder
+ */
+struct ConvMap
+{
+  struct HashTable *nodes;     ///< Message-ID -> ConvNode
+  struct ConvNodeArray all;    ///< Every node, to free them
+  struct Mailbox *src;         ///< The folder it was built from
+  struct Mailbox *list;        ///< The list's mailbox, when it was built
+  struct Mailbox *trash;       ///< The trash, if it's open: what's there isn't in conversations
+  struct HashTable *trashed;   ///< Message-IDs of the messages in the trash
+  int trash_count;             ///< The trash's messages, when it was built
+  size_t trash_first;          ///< ...
+  size_t trash_last;           ///< ...
+  char *list_path;             ///< Its path (another mailbox may get its address)
+  int count;                   ///< Its messages, when it was built
+  size_t seq_first;            ///< Its first Email's sequence, when it was built
+  size_t seq_last;             ///< Its last Email's sequence, when it was built
+  int list_count;              ///< The same, of the list's mailbox
+  size_t list_first;           ///< ...
+  size_t list_last;            ///< ...
+  time_t checked;              ///< When the folder was last checked for new mail
 };
 
 /**
- * conv_ids_add - Note a message's Message-ID, and those it refers to
+ * convmap_free - Free the conversation map
  */
-static void conv_ids_add(struct ConvIds *ci, const struct Email *e)
+static void convmap_free(struct ConvMap **ptr)
 {
-  if (!e || !e->env)
+  if (!ptr || !*ptr)
     return;
-  const char *id = e->env->message_id;
-  if (id && !mutt_hash_find(ci->ids, id))
-    mutt_hash_insert(ci->ids, id, (void *) e);
-  struct ListNode *np = NULL;
-  STAILQ_FOREACH(np, &e->env->references, entries)
-    if (np->data && !mutt_hash_find(ci->refd, np->data))
-      mutt_hash_insert(ci->refd, np->data, (void *) e);
-  STAILQ_FOREACH(np, &e->env->in_reply_to, entries)
-    if (np->data && !mutt_hash_find(ci->refd, np->data))
-      mutt_hash_insert(ci->refd, np->data, (void *) e);
-}
-
-/**
- * conv_refers - Does an email refer to a message of the conversation, or a message to it?
- */
-static bool conv_refers(const struct ConvIds *ci, const struct Email *e)
-{
-  struct ListNode *np = NULL;
-  STAILQ_FOREACH(np, &e->env->references, entries)
-    if (np->data && mutt_hash_find(ci->ids, np->data))
-      return true;
-  STAILQ_FOREACH(np, &e->env->in_reply_to, entries)
-    if (np->data && mutt_hash_find(ci->ids, np->data))
-      return true;
-  return e->env->message_id && mutt_hash_find(ci->refd, e->env->message_id);
-}
-
-/**
- * conv_misses_messages - Does the conversation seem to have messages elsewhere?
- * @retval true A message was answered, or refers to one that isn't here
- */
-static bool conv_misses_messages(const struct Conversation *conv, const struct ConvIds *ci)
-{
-  const struct ConvEntry *ce = NULL;
-  ARRAY_FOREACH(ce, &conv->entries)
+  struct ConvMap *map = *ptr;
+  mutt_hash_free(&map->trashed);
+  struct ConvNode **np = NULL;
+  ARRAY_FOREACH(np, &map->all)
   {
-    const struct Email *e = ce->email;
+    if ((*np)->authors)
+    {
+      struct ConvAuthor *ca = NULL;
+      ARRAY_FOREACH(ca, (*np)->authors)
+      {
+        struct Address *a = (struct Address *) ca->addr;
+        mutt_addr_free(&a);
+      }
+      ARRAY_FREE((*np)->authors);
+      FREE(&(*np)->authors);
+    }
+    FREE(&(*np)->key);
+    FREE(np);
+  }
+  ARRAY_FREE(&map->all);
+  mutt_hash_free(&map->nodes);
+  FREE(&map->list_path);
+  FREE(ptr);
+}
+
+/**
+ * convmap_find - The root of a node's conversation (union-find, path halving)
+ */
+static struct ConvNode *convmap_find(struct ConvNode *n)
+{
+  while (n->parent)
+  {
+    if (n->parent->parent)
+      n->parent = n->parent->parent;
+    n = n->parent;
+  }
+  return n;
+}
+
+/**
+ * convmap_node - The node of a Message-ID
+ * @param map    Map
+ * @param id     Message-ID
+ * @param create Make it if it isn't there
+ * @retval ptr  Node
+ * @retval NULL None
+ */
+static struct ConvNode *convmap_node(struct ConvMap *map, const char *id, bool create)
+{
+  if (!id || !*id)
+    return NULL;
+  struct ConvNode *n = mutt_hash_find(map->nodes, id);
+  if (n || !create)
+    return n;
+  n = MUTT_MEM_CALLOC(1, struct ConvNode);
+  mutt_hash_insert(map->nodes, id, n);
+  ARRAY_ADD(&map->all, n);
+  return n;
+}
+
+/**
+ * convmap_union - Put two nodes in one conversation
+ */
+static void convmap_union(struct ConvNode *a, struct ConvNode *b)
+{
+  a = convmap_find(a);
+  b = convmap_find(b);
+  if (a == b)
+    return;
+  if (a->size < b->size)
+  {
+    struct ConvNode *t = a;
+    a = b;
+    b = t;
+  }
+  b->parent = a;
+  a->size += b->size;
+}
+
+/**
+ * convmap_signature - Note what the map was built from
+ */
+static void convmap_signature(struct Mailbox *src, bool skip_deleted, int *count,
+                              size_t *first, size_t *last)
+{
+  // Whatever their order (sorting the list moves them): which emails they are
+  *count = src->msg_count;
+  *first = 0; // sum of their sequence numbers
+  *last = 0;  // the highest
+  for (int i = 0; src->emails && (i < src->msg_count); i++)
+  {
+    const struct Email *e = src->emails[i];
+    if (!e)
+      continue;
+    if (skip_deleted && e->deleted)
+    {
+      (*count)--; // gone (from a folder in the background), or going
+      continue;
+    }
+    *first += e->sequence;
+    *last = MAX(*last, e->sequence);
+  }
+}
+
+/**
+ * conv_authors_add - Note who wrote a message of a conversation
+ * @param authors Authors, first message first
+ * @param a       Sender
+ * @param date    When the message was sent
+ * @param copy    Keep a copy of the address (it outlives the email)
+ */
+static void conv_authors_add(struct ConvAuthorArray *authors, const struct Address *a,
+                             time_t date, bool copy)
+{
+  if (!a || !a->mailbox)
+    return;
+  struct ConvAuthor *ca = NULL;
+  ARRAY_FOREACH(ca, authors)
+  {
+    if (!mutt_istr_equal(buf_string(ca->addr->mailbox), buf_string(a->mailbox)))
+      continue;
+    if (date < ca->date)
+      ca->date = date;
+    return;
+  }
+  enum { MAX_CONV_AUTHORS = 16 };
+  if (ARRAY_SIZE(authors) >= MAX_CONV_AUTHORS)
+    return;
+  struct ConvAuthor nca = { copy ? mutt_addr_copy(a) : a, date };
+  ARRAY_ADD(authors, nca);
+}
+
+/**
+ * conv_author_sort - First message first - Implements ::sort_t - @ingroup sort_api
+ */
+static int conv_author_sort(const void *a, const void *b, void *sdata)
+{
+  const struct ConvAuthor *x = a;
+  const struct ConvAuthor *y = b;
+  return (x->date < y->date) ? -1 : (x->date > y->date) ? 1 : 0;
+}
+
+/**
+ * struct ConvChain - A chain of replies, by its first message
+ */
+struct ConvChain
+{
+  struct ConvNode *root;     ///< Its root in the map
+  const struct Email *first; ///< Its first message
+  const char *key;           ///< Its subject, see email_subject_key()
+  char *from;                ///< Who sent its first message, lower case
+};
+ARRAY_HEAD(ConvChainArray, struct ConvChain);
+
+/**
+ * conv_chain_sort - By subject, then sender - Implements ::sort_t - @ingroup sort_api
+ */
+static int conv_chain_sort(const void *a, const void *b, void *sdata)
+{
+  const struct ConvChain *x = a;
+  const struct ConvChain *y = b;
+  const int rc = mutt_str_cmp(x->key, y->key);
+  return (rc != 0) ? rc : mutt_str_cmp(x->from, y->from);
+}
+
+/**
+ * conv_chain_recipients - Join a chain to those (same subject, same sender) sent to someone of these
+ */
+static void conv_chain_recipients(struct HashTable *rcpt, const struct AddressList *al,
+                                  struct ConvNode *n)
+{
+  struct Address *a = NULL;
+  TAILQ_FOREACH(a, al, entries)
+  {
+    if (!a->mailbox || buf_is_empty(a->mailbox))
+      continue;
+    char key[256] = { 0 };
+    mutt_str_copy(key, buf_string(a->mailbox), sizeof(key));
+    mutt_str_lower(key);
+    struct ConvNode *other = mutt_hash_find(rcpt, key);
+    if (other)
+      convmap_union(n, other);
+    else
+      mutt_hash_insert(rcpt, key, n);
+  }
+}
+
+/**
+ * convmap_link_chains - Join chains of replies that are one conversation
+ * @param map  Map
+ * @param msgs Messages
+ *
+ * As Proton does: chains with the same subject whose first messages have the
+ * same sender, and a recipient in common, are one conversation, though nothing
+ * links them (a message that answers none: "Reunión viernes" each week, a
+ * forward from Outlook, notes with no subject).  A stranger with the same
+ * subject doesn't join: their first message isn't from the same sender.
+ */
+static void convmap_link_chains(struct ConvMap *map, const struct EmailArray *msgs)
+{
+  // The first message of each chain
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, msgs)
+  {
+    const struct Email *e = *ep;
     if (!e || !e->env)
       continue;
-    if (e->replied)
-      return true;
-    struct ListNode *np = NULL;
-    STAILQ_FOREACH(np, &e->env->references, entries)
-      if (np->data && !mutt_hash_find(ci->ids, np->data))
-        return true;
-    STAILQ_FOREACH(np, &e->env->in_reply_to, entries)
-      if (np->data && !mutt_hash_find(ci->ids, np->data))
-        return true;
+    struct ConvNode *n = convmap_node(map, e->env->message_id, false);
+    if (!n)
+      continue;
+    struct ConvNode *r = convmap_find(n);
+    if (!r->first || (e->date_sent < r->first->date_sent))
+      r->first = e;
   }
+
+  struct ConvChainArray chains = ARRAY_HEAD_INITIALIZER;
+  struct ConvNode **np = NULL;
+  ARRAY_FOREACH(np, &map->all)
+  {
+    struct ConvNode *r = *np;
+    if (r->parent || !r->first)
+      continue;
+    const struct Email *first = r->first;
+    r->first = NULL; // only for now: the emails may go
+    const struct Address *from = TAILQ_FIRST(&first->env->from);
+    struct ConvNode *fn = convmap_node(map, first->env->message_id, false);
+    if (!from || !from->mailbox || buf_is_empty(from->mailbox) || !fn)
+      continue;
+    struct ConvChain cc = { r, first, NONULL(fn->key), buf_strdup(from->mailbox) };
+    mutt_str_lower(cc.from);
+    ARRAY_ADD(&chains, cc);
+  }
+  ARRAY_SORT(&chains, conv_chain_sort, NULL);
+
+  const size_t num = ARRAY_SIZE(&chains);
+  for (size_t first = 0; first < num;)
+  {
+    size_t last = first + 1;
+    while ((last < num) && (conv_chain_sort(ARRAY_GET(&chains, first),
+                                            ARRAY_GET(&chains, last), NULL) == 0))
+    {
+      last++;
+    }
+    if (last - first > 1)
+    {
+      struct HashTable *rcpt = mutt_hash_new(32, MUTT_HASH_STRDUP_KEYS);
+      for (size_t j = first; j < last; j++)
+      {
+        struct ConvChain *cc = ARRAY_GET(&chains, j);
+        conv_chain_recipients(rcpt, &cc->first->env->to, cc->root);
+        conv_chain_recipients(rcpt, &cc->first->env->cc, cc->root);
+      }
+      mutt_hash_free(&rcpt);
+    }
+    first = last;
+  }
+
+  struct ConvChain *cc = NULL;
+  ARRAY_FOREACH(cc, &chains)
+    FREE(&cc->from);
+  ARRAY_FREE(&chains);
+}
+
+/**
+ * convmap_trashed - Is an email in the trash?
+ */
+static bool convmap_trashed(const struct ConvMap *map, const struct Email *e)
+{
+  return map && map->trashed && e && e->env && e->env->message_id &&
+         mutt_hash_find(map->trashed, e->env->message_id);
+}
+
+/**
+ * convmap_build - Build the conversation map
+ * @param src  Folder (All Mail, or Sent)
+ * @param list The list's mailbox
+ * @retval ptr Map
+ *
+ * Of both folders: the list's messages are in it even if the other folder
+ * doesn't have them (it is Sent), so the same rules apply to all.
+ */
+static struct ConvMap *convmap_build(struct Mailbox *src, struct Mailbox *list,
+                                     struct Mailbox *trash)
+{
+  struct ConvMap *map = MUTT_MEM_CALLOC(1, struct ConvMap);
+  map->nodes = mutt_hash_new(MAX((src->msg_count + list->msg_count) * 2, 128),
+                             MUTT_HASH_STRDUP_KEYS);
+  map->src = src;
+  map->list = list;
+  map->list_path = mutt_str_dup(mailbox_path(list));
+  convmap_signature(src, src != list, &map->count, &map->seq_first, &map->seq_last);
+  convmap_signature(list, false, &map->list_count, &map->list_first, &map->list_last);
+
+  // What's in the trash isn't in conversations any more, as in Proton (where
+  // All Mail has the trash too)
+  map->trash = trash;
+  map->trashed = mutt_hash_new(MAX(trash ? trash->msg_count * 2 : 0, 32), MUTT_HASH_STRDUP_KEYS);
+  if (trash)
+  {
+    convmap_signature(trash, true, &map->trash_count, &map->trash_first, &map->trash_last);
+    for (int i = 0; i < trash->msg_count; i++)
+    {
+      const struct Email *e = trash->emails[i];
+      if (e && !e->deleted && e->env && e->env->message_id &&
+          !mutt_hash_find(map->trashed, e->env->message_id))
+        mutt_hash_insert(map->trashed, e->env->message_id, map);
+    }
+  }
+
+  // The other folder's messages, then the list's (the same message: once)
+  struct EmailArray msgs = ARRAY_HEAD_INITIALIZER;
+  struct Mailbox *boxes[] = { src, (list != src) ? list : NULL };
+  for (size_t b = 0; b < countof(boxes); b++)
+  {
+    for (int i = 0; boxes[b] && (i < boxes[b]->msg_count); i++)
+    {
+      struct Email *e = boxes[b]->emails[i];
+      // Gone from the other folder (deleted elsewhere), or in the trash
+      if (!e || ((boxes[b] != list) && e->deleted) || convmap_trashed(map, e))
+        continue;
+      ARRAY_ADD(&msgs, e);
+    }
+  }
+
+  // Its messages, each with its subject
+  struct Buffer *key = buf_pool_get();
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, &msgs)
+  {
+    const struct Email *e = *ep;
+    if (!e || !e->env)
+      continue;
+    struct ConvNode *n = convmap_node(map, e->env->message_id, true);
+    if (!n || n->present)
+      continue; // a copy (the same message in two folders) counts once
+    n->present = true;
+    n->size = 1;
+    email_subject_key(e->env->subject, key);
+    n->key = buf_strdup(key);
+  }
+
+  // Linked by References and In-Reply-To, if the subject is the same: as
+  // Proton does, a reply that changes the subject starts a conversation
+  ARRAY_FOREACH(ep, &msgs)
+  {
+    const struct Email *e = *ep;
+    if (!e || !e->env)
+      continue;
+    struct ConvNode *n = convmap_node(map, e->env->message_id, false);
+    if (!n)
+      continue;
+    struct ListHead *lists[] = { &e->env->references, &e->env->in_reply_to };
+    for (size_t l = 0; l < countof(lists); l++)
+    {
+      struct ListNode *np = NULL;
+      STAILQ_FOREACH(np, lists[l], entries)
+      {
+        if (!np->data || !*np->data)
+          continue;
+        struct ConvNode *r = convmap_node(map, np->data, false);
+        if (r && r->present)
+        {
+          if (mutt_str_equal(r->key, n->key))
+            convmap_union(n, r);
+          continue;
+        }
+        // A message that isn't here: those with this subject that refer to it
+        buf_printf(key, "%s\x01%s", np->data, NONULL(n->key));
+        r = convmap_node(map, buf_string(key), true);
+        convmap_union(n, r);
+      }
+    }
+  }
+  buf_pool_release(&key);
+
+  convmap_link_chains(map, &msgs);
+
+  // Who wrote in each conversation (known only now: all its links are made)
+  ARRAY_FOREACH(ep, &msgs)
+  {
+    const struct Email *e = *ep;
+    if (!e || !e->env)
+      continue;
+    struct ConvNode *n = convmap_node(map, e->env->message_id, false);
+    if (!n)
+      continue;
+    struct ConvNode *r = convmap_find(n);
+    if (r->size < 2)
+      continue; // a message alone: its line shows its sender already
+    if (!r->authors)
+      r->authors = MUTT_MEM_CALLOC(1, struct ConvAuthorArray);
+    conv_authors_add(r->authors, TAILQ_FIRST(&e->env->from), conv_email_date(e), true);
+  }
+  mutt_debug(LL_DEBUG1, "conversation map: %d messages, from %s and %s\n",
+             (int) ARRAY_SIZE(&msgs), mailbox_path(src), mailbox_path(list));
+  ARRAY_FREE(&msgs);
+  return map;
+}
+
+/**
+ * convmap_current - Is the map built from this folder, as it is now?
+ */
+static bool convmap_current(const struct ConvMap *map, struct Mailbox *src,
+                            struct Mailbox *list, struct Mailbox *trash)
+{
+  if (!map || (map->src != src) || (map->list != list) || (map->trash != trash) ||
+      !mutt_str_equal(map->list_path, mailbox_path(list)))
+  {
+    return false;
+  }
+  int count = 0;
+  size_t first = 0, last = 0;
+  convmap_signature(src, src != list, &count, &first, &last);
+  if ((count != map->count) || (first != map->seq_first) || (last != map->seq_last))
+    return false;
+  if (trash)
+  {
+    convmap_signature(trash, true, &count, &first, &last);
+    if ((count != map->trash_count) || (first != map->trash_first) || (last != map->trash_last))
+      return false;
+  }
+  convmap_signature(list, false, &count, &first, &last);
+  return (count == map->list_count) && (first == map->list_first) && (last == map->list_last);
+}
+
+/**
+ * conv_thread_top - The top of an email's thread, as the reader gathers it
+ *
+ * Up the links that are real (References, In-Reply-To), not those made only
+ * for the subject.
+ */
+static struct MuttThread *conv_thread_top(struct Email *e)
+{
+  struct MuttThread *top = e->thread;
+  while (top && top->parent && !top->fake_thread)
+    top = top->parent;
+  return top;
+}
+
+/**
+ * conv_thread_next - The next message of a thread, by its real links only
+ * @param top Top of the thread
+ * @param t   Current one
+ * @retval ptr  Next
+ * @retval NULL That was the last
+ */
+static struct MuttThread *conv_thread_next(struct MuttThread *top, struct MuttThread *t)
+{
+  struct MuttThread *c = t->child;
+  while (c && c->fake_thread)
+    c = c->next;
+  if (c)
+    return c;
+  while (t != top)
+  {
+    struct MuttThread *n = t->next;
+    while (n && n->fake_thread)
+      n = n->next;
+    if (n)
+      return n;
+    t = t->parent;
+  }
+  return NULL;
+}
+
+/**
+ * struct ConvRoots - The conversations a thread is in (a few, at most)
+ */
+ARRAY_HEAD(ConvRoots, struct ConvNode *);
+
+/**
+ * conv_roots_add - Note the conversation of a message, if the map has it
+ * @retval true The map has the message
+ */
+static bool conv_roots_add(struct ConvRoots *roots, struct ConvMap *map, const struct Email *e)
+{
+  if (!map || !e || !e->env)
+    return false;
+  struct ConvNode *n = convmap_node(map, e->env->message_id, false);
+  if (!n && e->env->message_id)
+  {
+    // Not there (the other folder is Sent): the replies there to it, with its subject
+    struct Buffer *key = buf_pool_get();
+    struct Buffer *id = buf_pool_get();
+    email_subject_key(e->env->subject, key);
+    buf_printf(id, "%s\x01%s", e->env->message_id, buf_string(key));
+    n = convmap_node(map, buf_string(id), false);
+    buf_pool_release(&id);
+    buf_pool_release(&key);
+  }
+  if (!n)
+    return false;
+  struct ConvNode *r = convmap_find(n);
+  struct ConvNode **rp = NULL;
+  bool seen = false;
+  ARRAY_FOREACH(rp, roots)
+  {
+    if (*rp == r)
+    {
+      seen = true;
+      break;
+    }
+  }
+  if (!seen)
+    ARRAY_ADD(roots, r);
+  return n->present;
+}
+
+/**
+ * conv_roots_has - Is a message in one of these conversations?
+ */
+static bool conv_roots_has(const struct ConvRoots *roots, struct ConvMap *map, const struct Email *f)
+{
+  if (!f || !f->env)
+    return false;
+  struct ConvNode *n = convmap_node(map, f->env->message_id, false);
+  if (!n)
+    return false;
+  struct ConvNode *r = convmap_find(n);
+  struct ConvNode **rp = NULL;
+  ARRAY_FOREACH(rp, roots)
+    if (*rp == r)
+      return true;
   return false;
+}
+
+/**
+ * conv_map_of - The conversation map, if it is the list's
+ */
+static struct ConvMap *conv_map_of(struct Mailbox *m_cur)
+{
+  if (!ConvMapCur || !m_cur || (ConvMapCur->list != m_cur) ||
+      !mutt_str_equal(ConvMapCur->list_path, mailbox_path(m_cur)))
+  {
+    return NULL;
+  }
+  return ConvMapCur;
+}
+
+/**
+ * conversation_of - The conversation of an email - Implements ::thread_conversation_t - @ingroup thread_api
+ *
+ * The list's threads use it, so they're grouped as the reader gathers them.
+ */
+static const void *conversation_of(struct Mailbox *m, const struct Email *e)
+{
+  struct ConvMap *map = conv_map_of(m);
+  if (!map || !e)
+    return NULL;
+  struct ConvRoots roots = ARRAY_HEAD_INITIALIZER;
+  conv_roots_add(&roots, map, e);
+  const void *conv = ARRAY_EMPTY(&roots) ? NULL : *ARRAY_GET(&roots, 0);
+  ARRAY_FREE(&roots);
+  return conv;
+}
+
+/**
+ * conversation_map_update - Keep the conversation map up to date
+ * @param m_cur The list's mailbox
+ * @param force Check the other folder now, not only every $mail_check seconds
+ * @retval true The map changed: the list's counts may have
+ *
+ * @warning Never while a conversation is open: checking the folders takes
+ *          out the messages gone from them, which the reader may hold.
+ */
+bool conversation_map_update(struct Mailbox *m_cur, bool force)
+{
+  static bool busy = false;
+  if (busy || !m_cur)
+    return false;
+  // No other folder: the list's own mailbox, so its counts are as the reader's
+  const bool other = cs_subset_string(NeoMutt->sub, "conversation_mailbox") ||
+                     cs_subset_string(NeoMutt->sub, "record");
+
+  // Look at the other folder (a NOOP for IMAP) only now and then
+  const time_t now = mutt_date_now();
+  const short c_mail_check = cs_subset_number(NeoMutt->sub, "mail_check");
+  if (!force && other && conv_map_of(m_cur) && ConvSource &&
+      (ConvMapCur->src == ConvSource) && (now - ConvMapCur->checked < MAX(c_mail_check, 5)))
+  {
+    return false;
+  }
+
+  busy = true;
+  struct Mailbox *src = other ? conv_source(m_cur) : NULL;
+  if (!src)
+    src = m_cur; // it is the list's mailbox (All Mail itself), or there's none
+  struct Mailbox *trash = conv_trash(m_cur); // none if it's the trash being read
+  bool changed = false;
+  if (!convmap_current(ConvMapCur, src, m_cur, trash))
+  {
+    convmap_free(&ConvMapCur);
+    ConvMapCur = convmap_build(src, m_cur, trash);
+    ThreadConversationOf = conversation_of;
+    changed = true;
+  }
+  ConvMapCur->checked = now;
+  busy = false;
+  return changed;
+}
+
+/**
+ * conv_thread_next_all - The next message of a thread, by any link
+ */
+static struct MuttThread *conv_thread_next_all(struct MuttThread *top, struct MuttThread *t)
+{
+  if (t->child)
+    return t->child;
+  while (t != top)
+  {
+    if (t->next)
+      return t->next;
+    t = t->parent;
+  }
+  return NULL;
+}
+
+/**
+ * conv_local_has - Is an email in the list already?
+ */
+static bool conv_local_has(const struct EmailArray *local, const struct Email *e)
+{
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, local)
+    if (*ep == e)
+      return true;
+  return false;
+}
+
+/**
+ * conv_members - The messages of an email's conversation in the list's mailbox
+ * @param[in]  m_cur The list's mailbox
+ * @param[in]  e     Email
+ * @param[out] local Its messages here
+ * @param[out] roots Its conversation in the map (and so its messages elsewhere)
+ *
+ * The map decides: the messages of e's thread here that are in its
+ * conversation (a reply here that changed the subject isn't, it has its own).
+ * Messages the map doesn't have (no Message-ID, or not in the other folder):
+ * those linked to e by References and In-Reply-To.  The reader, the count
+ * and the authors of the list all use this: they agree.
+ */
+static void conv_members(struct Mailbox *m_cur, struct Email *e,
+                         struct EmailArray *local, struct ConvRoots *roots)
+{
+  struct ConvMap *map = conv_map_of(m_cur);
+  conv_roots_add(roots, map, e);
+  const bool in_map = !ARRAY_EMPTY(roots);
+  if (!mutt_using_threads() || !e->thread)
+  {
+    ARRAY_ADD(local, e);
+    return;
+  }
+
+  // Linked to it, by References and In-Reply-To
+  struct EmailArray linked = ARRAY_HEAD_INITIALIZER;
+  struct MuttThread *top = conv_thread_top(e);
+  for (struct MuttThread *t = top; t; t = conv_thread_next(top, t))
+    if (t->message)
+      ARRAY_ADD(&linked, t->message);
+
+  // Without the map's view of e: its conversation is what's linked to it
+  if (!in_map)
+  {
+    struct Email **ep = NULL;
+    ARRAY_FOREACH(ep, &linked)
+      conv_roots_add(roots, map, *ep);
+  }
+
+  // Its thread here, all of it (even what's there for the subject): those
+  // the map puts in the conversation, and those linked it doesn't know
+  struct MuttThread *all = e->thread;
+  while (all->parent)
+    all = all->parent;
+  for (struct MuttThread *t = all; t; t = conv_thread_next_all(all, t))
+  {
+    struct Email *te = t->message;
+    if (!te || conv_local_has(local, te) || ((te != e) && convmap_trashed(map, te)))
+      continue;
+    const bool known = map && te->env &&
+                       convmap_node(map, te->env->message_id, false) &&
+                       convmap_node(map, te->env->message_id, false)->present;
+    if (known ? conv_roots_has(roots, map, te) : conv_local_has(&linked, te))
+      ARRAY_ADD(local, te);
+  }
+  if (!conv_local_has(local, e))
+    ARRAY_ADD(local, e);
+  ARRAY_FREE(&linked);
+}
+
+/**
+ * conversation_authors - Who wrote in a thread's conversation, in all folders
+ * @param[in]  m_cur   The list's mailbox
+ * @param[in]  e       Email, at the top of its thread
+ * @param[out] authors Senders, first message first, each once
+ *
+ * The same messages as conversation_count().  The addresses are valid until
+ * the conversation map changes: use them at once.
+ */
+void conversation_authors(struct Mailbox *m_cur, struct Email *e, struct ConvAuthorArray *authors)
+{
+  if (!e || !authors)
+    return;
+  struct EmailArray local = ARRAY_HEAD_INITIALIZER;
+  struct ConvRoots roots = ARRAY_HEAD_INITIALIZER;
+  conv_members(m_cur, e, &local, &roots);
+
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, &local)
+  {
+    if ((*ep)->env)
+      conv_authors_add(authors, TAILQ_FIRST(&(*ep)->env->from), conv_email_date(*ep), false);
+  }
+  struct ConvNode **rp = NULL;
+  ARRAY_FOREACH(rp, &roots)
+  {
+    if (!(*rp)->authors)
+      continue;
+    struct ConvAuthor *ca = NULL;
+    ARRAY_FOREACH(ca, (*rp)->authors)
+      conv_authors_add(authors, ca->addr, ca->date, false);
+  }
+  ARRAY_FREE(&local);
+  ARRAY_FREE(&roots);
+  ARRAY_SORT(authors, conv_author_sort, NULL);
+}
+
+/**
+ * conversation_count - How many messages a thread's conversation has, in all folders
+ * @param m_cur The list's mailbox
+ * @param e     Email, at the top of its thread
+ * @retval num Messages, mine and those in other folders included
+ *
+ * The messages the reader shows for it, see conv_members(): those here, and
+ * those of the same conversations in $conversation_mailbox, each once.
+ */
+int conversation_count(struct Mailbox *m_cur, struct Email *e)
+{
+  if (!e)
+    return 0;
+  struct ConvMap *map = conv_map_of(m_cur);
+  struct EmailArray local = ARRAY_HEAD_INITIALIZER;
+  struct ConvRoots roots = ARRAY_HEAD_INITIALIZER;
+  conv_members(m_cur, e, &local, &roots);
+
+  int count = 0;
+  struct ConvNode **rp = NULL;
+  ARRAY_FOREACH(rp, &roots)
+    count += (*rp)->size;
+  // Plus those here that aren't there
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, &local)
+  {
+    struct ConvNode *n = (map && (*ep)->env) ? convmap_node(map, (*ep)->env->message_id, false) : NULL;
+    if (!n || !n->present)
+      count++;
+  }
+  ARRAY_FREE(&local);
+  ARRAY_FREE(&roots);
+  return count;
 }
 
 /**
@@ -402,81 +1305,39 @@ static struct Conversation *conversation_new(struct Mailbox *m, struct Email *e)
   struct Conversation *conv = MUTT_MEM_CALLOC(1, struct Conversation);
   conv->mailbox = m;
 
-  // Its thread here, all of it, even what's folded or filtered out
-  // (A message put in it only for its subject, anyone can write: it isn't)
-  if (mutt_using_threads() && e->thread)
-  {
-    struct MuttThread *top = e->thread;
-    while (top->parent && !top->fake_thread)
-      top = top->parent;
-    struct MuttThread *t = top;
-    while (t)
-    {
-      if (t->message)
-        conv_add(conv, m, t->message, true);
-      struct MuttThread *c = t->child;
-      while (c && c->fake_thread)
-        c = c->next;
-      if (c)
-      {
-        t = c;
-        continue;
-      }
-      // The next one that's linked
-      while (t != top)
-      {
-        struct MuttThread *n = t->next;
-        while (n && n->fake_thread)
-          n = n->next;
-        if (n)
-        {
-          t = n;
-          break;
-        }
-        t = t->parent;
-      }
-      if (t == top)
-        break;
-    }
-  }
-  if (ARRAY_EMPTY(&conv->entries))
-    conv_add(conv, m, e, true);
+  // The map, up to date (my replies, sent a moment ago)
+  conversation_map_update(m, true);
+  struct ConvMap *map = conv_map_of(m);
 
-  // The rest of it, my replies: what refers to it, or it refers to.  (Looked
-  // up in tables: a long thread, or a long References, is still quick)
-  struct ConvIds ci = { mutt_hash_new(128, MUTT_HASH_NONE), mutt_hash_new(512, MUTT_HASH_NONE) };
-  struct ConvEntry *cx = NULL;
-  ARRAY_FOREACH(cx, &conv->entries)
-    conv_ids_add(&ci, cx->email);
-  if (conv_misses_messages(conv, &ci))
+  // Its messages here, even what's folded or filtered out
+  struct EmailArray local = ARRAY_HEAD_INITIALIZER;
+  struct ConvRoots roots = ARRAY_HEAD_INITIALIZER;
+  conv_members(m, e, &local, &roots);
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, &local)
+    conv_add(conv, m, *ep, true);
+  const int nlocal = ARRAY_SIZE(&conv->entries);
+
+  // The rest of it, in $conversation_mailbox: whoever wrote it, from whatever
+  // folder (my replies from Sent, the archived ones)
+  if (map && (map->src != m) && !ARRAY_EMPTY(&roots))
   {
-    struct Mailbox *src = conv_source(m);
-    for (int round = 0; src && (round < 4); round++)
+    struct Mailbox *src = map->src;
+    for (int i = 0; i < src->msg_count; i++)
     {
-      bool added = false;
-      for (int i = 0; i < src->msg_count; i++)
-      {
-        struct Email *f = src->emails[i];
-        if (!f || !f->env || !f->env->message_id)
-          continue;
-        // Only mine: what others wrote is in the list already, or isn't
-        // for this conversation (spam can name any Message-ID)
-        if (!mutt_addr_is_user(TAILQ_FIRST(&f->env->from)))
-          continue;
-        if (!conv_refers(&ci, f))
-          continue;
-        if (mutt_hash_find(ci.ids, f->env->message_id) && conv_has_copy(conv, f))
-          continue;
-        conv_add(conv, src, f, false);
-        conv_ids_add(&ci, f);
-        added = true;
-      }
-      if (!added)
-        break;
+      struct Email *f = src->emails[i];
+      if (!f || f->deleted || !f->env || !f->env->message_id || convmap_trashed(map, f) ||
+          !conv_roots_has(&roots, map, f))
+        continue;
+      if (conv_has_copy(conv, f))
+        continue;
+      conv_add(conv, src, f, false);
     }
+    mutt_debug(LL_DEBUG1, "conversation: %d here, %d from %s\n", nlocal,
+               (int) ARRAY_SIZE(&conv->entries) - nlocal, mailbox_path(src));
   }
-  mutt_hash_free(&ci.ids);
-  mutt_hash_free(&ci.refd);
+  ARRAY_FREE(&local);
+  ARRAY_FREE(&roots);
 
   ARRAY_SORT(&conv->entries, conv_entry_sort, NULL);
 

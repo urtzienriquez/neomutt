@@ -96,7 +96,7 @@ struct ConfigDef IndexVars[] = {
     "In a conversation, the mark before each attached file"
   },
   { "conversation_mailbox", DT_STRING|D_STRING_MAILBOX, 0, 0, NULL,
-    "Mailbox holding all mail (sent too), searched by <conversation>"
+    "Mailbox holding all mail (sent too): conversations are gathered, and counted, across it"
   },
   { "collapse_all", DT_BOOL, false, 0, NULL,
     "Collapse all threads when entering a folder"

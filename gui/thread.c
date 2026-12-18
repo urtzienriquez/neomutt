@@ -38,6 +38,7 @@
 #include "config/lib.h"
 #include "email/lib.h"
 #include "core/lib.h"
+#include "alias/lib.h"
 #include "mutt.h"
 #include "thread.h"
 #include "globals.h"
@@ -803,6 +804,229 @@ static void pseudo_threads(struct ThreadsContext *tctx)
   tctx->tree = top;
 }
 
+/// The conversation of an email (see pager/conversation.c), when one is known
+thread_conversation_t ThreadConversationOf = NULL;
+
+/**
+ * thread_first_message - The first message of a thread, by its links
+ */
+static struct MuttThread *thread_first_message(struct MuttThread *t)
+{
+  while (t && !t->message)
+    t = t->child;
+  return t;
+}
+
+/**
+ * thread_next_node - The next node of a thread, depth first
+ */
+static struct MuttThread *thread_next_node(struct MuttThread *top, struct MuttThread *t)
+{
+  if (t->child)
+    return t->child;
+  while (t != top)
+  {
+    if (t->next)
+      return t->next;
+    t = t->parent;
+  }
+  return NULL;
+}
+
+/**
+ * struct SubjThread - A top-level thread, as join_subject_threads() sees it
+ */
+struct SubjThread
+{
+  struct MuttThread *top; ///< The thread
+  struct Email *first;    ///< Its first message
+  char *key;              ///< Its subject, see email_subject_key()
+  char *from;             ///< Who sent its first message, lower case
+  const void *conv;       ///< Its conversation, if known, see ThreadConversationOf
+  time_t date;            ///< Its first message's date
+  int group;              ///< Union-find: the thread it joins
+};
+ARRAY_HEAD(SubjThreadArray, struct SubjThread);
+
+/**
+ * subj_thread_sort - By subject, then oldest first - Implements ::sort_t - @ingroup sort_api
+ */
+static int subj_thread_sort(const void *a, const void *b, void *sdata)
+{
+  const struct SubjThread *x = a;
+  const struct SubjThread *y = b;
+  int rc = mutt_str_cmp(x->key, y->key); // NULL: no subject
+  if (rc != 0)
+    return rc;
+  rc = mutt_str_cmp(x->from, y->from);
+  if (rc != 0)
+    return rc;
+  return (x->date < y->date) ? -1 : (x->date > y->date) ? 1 : 0;
+}
+
+/**
+ * subj_thread_find - Union-find: the thread a thread joins
+ */
+static int subj_thread_find(struct SubjThreadArray *sta, int i)
+{
+  while (ARRAY_GET(sta, i)->group != i)
+  {
+    struct SubjThread *st = ARRAY_GET(sta, i);
+    st->group = ARRAY_GET(sta, st->group)->group;
+    i = st->group;
+  }
+  return i;
+}
+
+/**
+ * subj_thread_recipients - Join a thread to those (same subject, same sender) sent to someone of these
+ */
+static void subj_thread_recipients(struct SubjThreadArray *sta, struct HashTable *rcpt,
+                                   const struct AddressList *al, int idx)
+{
+  struct Address *a = NULL;
+  TAILQ_FOREACH(a, al, entries)
+  {
+    if (!a->mailbox || buf_is_empty(a->mailbox))
+      continue;
+    char key[256] = { 0 };
+    mutt_str_copy(key, buf_string(a->mailbox), sizeof(key));
+    mutt_str_lower(key);
+    intptr_t other = (intptr_t) mutt_hash_find(rcpt, key);
+    if (other == 0)
+    {
+      mutt_hash_insert(rcpt, key, (void *) (intptr_t) (idx + 1));
+      continue;
+    }
+    // The older one is the one joined
+    const int x = subj_thread_find(sta, (int) other - 1);
+    const int y = subj_thread_find(sta, idx);
+    if (x != y)
+      ARRAY_GET(sta, MAX(x, y))->group = MIN(x, y);
+  }
+}
+
+/**
+ * join_subject_threads - Join threads of one conversation, as Proton does
+ * @param tctx Threading context
+ *
+ * Threads with the same subject (without "Re:", "TR:", ...) whose first
+ * messages have the same sender and a recipient in common are one
+ * conversation, though nothing links them ("Reunión viernes" each week, notes
+ * with no subject): the later ones go under the first, as threads joined by
+ * subject do.  A stranger with the same subject doesn't join.
+ *
+ * The conversations gathered across folders know better (the first message of
+ * a thread here may be a reply, its first one being in Sent): where they're
+ * known, they decide, so the list and the reader agree.
+ */
+static void join_subject_threads(struct ThreadsContext *tctx)
+{
+  struct Mailbox *m = tctx->mailbox_view ? tctx->mailbox_view->mailbox : NULL;
+  struct SubjThreadArray sta = ARRAY_HEAD_INITIALIZER;
+  struct Buffer *key = buf_pool_get();
+  for (struct MuttThread *t = tctx->tree; t; t = t->next)
+  {
+    // Its first message, by date
+    struct Email *first = NULL;
+    for (struct MuttThread *n = t; n; n = thread_next_node(t, n))
+      if (n->message && n->message->env && (!first || (n->message->date_sent < first->date_sent)))
+        first = n->message;
+    const struct Address *from = first ? TAILQ_FIRST(&first->env->from) : NULL;
+    if (!from || !from->mailbox || buf_is_empty(from->mailbox))
+      continue;
+    email_subject_key(first->env->subject, key); // no subject is a subject too
+    const void *conv = ThreadConversationOf ? ThreadConversationOf(m, first) : NULL;
+    struct SubjThread st = { t, first, buf_strdup(key), buf_strdup(from->mailbox),
+                             conv, first->date_sent, 0 };
+    mutt_str_lower(st.from);
+    ARRAY_ADD(&sta, st);
+  }
+  buf_pool_release(&key);
+  ARRAY_SORT(&sta, subj_thread_sort, NULL);
+
+  struct SubjThread *st = NULL;
+  ARRAY_FOREACH(st, &sta)
+    st->group = ARRAY_FOREACH_IDX_st;
+
+  // Within each subject and sender: join those sent to someone in common
+  const int num = ARRAY_SIZE(&sta);
+  for (int first = 0; first < num;)
+  {
+    int last = first + 1;
+    while ((last < num) && mutt_str_equal(ARRAY_GET(&sta, first)->key, ARRAY_GET(&sta, last)->key) &&
+           mutt_str_equal(ARRAY_GET(&sta, first)->from, ARRAY_GET(&sta, last)->from))
+    {
+      last++;
+    }
+    if (last - first > 1)
+    {
+      struct HashTable *rcpt = mutt_hash_new(32, MUTT_HASH_STRDUP_KEYS);
+      for (int i = first; i < last; i++)
+      {
+        if (ARRAY_GET(&sta, i)->conv)
+          continue; // its conversation is known: that decides
+        const struct Envelope *env = ARRAY_GET(&sta, i)->first->env;
+        subj_thread_recipients(&sta, rcpt, &env->to, i);
+        subj_thread_recipients(&sta, rcpt, &env->cc, i);
+      }
+      mutt_hash_free(&rcpt);
+    }
+    first = last;
+  }
+
+  // Those whose conversation is known: as it says
+  struct HashTable *convs = mutt_hash_new(64, MUTT_HASH_STRDUP_KEYS);
+  ARRAY_FOREACH(st, &sta)
+  {
+    if (!st->conv)
+      continue;
+    char ckey[32] = { 0 };
+    snprintf(ckey, sizeof(ckey), "%p", st->conv);
+    intptr_t other = (intptr_t) mutt_hash_find(convs, ckey);
+    if (other == 0)
+    {
+      mutt_hash_insert(convs, ckey, (void *) (intptr_t) (ARRAY_FOREACH_IDX_st + 1));
+      continue;
+    }
+    const int x = subj_thread_find(&sta, (int) other - 1);
+    const int y = subj_thread_find(&sta, ARRAY_FOREACH_IDX_st);
+    if (x != y)
+    {
+      // The older one is the one joined
+      const bool x_older = ARRAY_GET(&sta, x)->date <= ARRAY_GET(&sta, y)->date;
+      ARRAY_GET(&sta, x_older ? y : x)->group = x_older ? x : y;
+    }
+  }
+  mutt_hash_free(&convs);
+
+  // The later threads go under the first message of the oldest
+  ARRAY_FOREACH(st, &sta)
+  {
+    const int g = subj_thread_find(&sta, ARRAY_FOREACH_IDX_st);
+    if (g == ARRAY_FOREACH_IDX_st)
+      continue;
+    struct MuttThread *parent = thread_first_message(ARRAY_GET(&sta, g)->top);
+    struct MuttThread *cur = st->top;
+    if (!parent || is_descendant(parent, cur))
+      continue;
+    unlink_message(&tctx->tree, cur);
+    insert_message(&parent->child, parent, cur);
+    cur->fake_thread = true;
+    parent->sort_children = true;
+    struct MuttThread *cfirst = thread_first_message(cur);
+    if (cfirst)
+      cfirst->message->subject_changed = false;
+  }
+
+  ARRAY_FOREACH(st, &sta)
+  {
+    FREE(&st->key);
+    FREE(&st->from);
+  }
+  ARRAY_FREE(&sta);
+}
+
 /**
  * mutt_clear_threads - Clear the threading of message in a mailbox
  * @param tctx Threading context
@@ -1115,6 +1339,67 @@ static void check_subjects(struct MailboxView *mv, bool init)
 }
 
 /**
+ * split_subject_changes - Start a thread where a reply changes the subject
+ * @param m   Mailbox
+ * @param top Temporary top of all threads
+ * @retval true A thread was split
+ *
+ * A reply whose subject (without "Re:", "TR:", ...) isn't its parent's is put
+ * at the top, as Proton starts a conversation for it.  (A later reply that
+ * goes back to the first subject can still join that thread, by subject.)
+ * Placeholders for missing messages left with nothing under them go.
+ */
+static bool split_subject_changes(struct Mailbox *m, struct MuttThread *top)
+{
+  bool split = false;
+  struct Buffer *key = buf_pool_get();
+  struct Buffer *pkey = buf_pool_get();
+  for (int i = 0; i < m->msg_count; i++)
+  {
+    struct Email *e = m->emails[i];
+    if (!e || !e->env || !e->thread)
+      continue;
+    struct MuttThread *t = e->thread;
+    if (!t->parent || (t->parent == top) || t->duplicate_thread || t->fake_thread)
+      continue;
+
+    // The message it answers: the nearest one above it
+    struct MuttThread *p = t->parent;
+    while (p && (p != top) && !p->message)
+      p = p->parent;
+    if (!p || (p == top) || !p->message->env)
+      continue;
+
+    email_subject_key(e->env->subject, key);
+    email_subject_key(p->message->env->subject, pkey);
+    if (mutt_str_equal(buf_string(key), buf_string(pkey)))
+      continue;
+
+    struct MuttThread *q = t->parent;
+    unlink_message(&q->child, t);
+    t->sort_thread_key = NULL;
+    t->sort_aux_key = NULL;
+    insert_message(&top->child, top, t);
+    t->check_subject = true;
+    split = true;
+
+    // No empty placeholders: other code looks under them for a message
+    while ((q != top) && !q->message && !q->child)
+    {
+      struct MuttThread *up = q->parent;
+      unlink_message(&up->child, q);
+      q->parent = NULL;
+      q->sort_thread_key = NULL;
+      q->sort_aux_key = NULL;
+      q = up;
+    }
+  }
+  buf_pool_release(&pkey);
+  buf_pool_release(&key);
+  return split;
+}
+
+/**
  * thread_hash_destructor - Free our hash table data - Implements ::hash_hdata_free_t - @ingroup hash_hdata_free_api
  */
 static void thread_hash_destructor(int type, void *obj, intptr_t data)
@@ -1350,6 +1635,10 @@ void mutt_sort_threads(struct ThreadsContext *tctx, bool init)
       insert_message(&top.child, &top, thread);
   }
 
+  const bool c_thread_subject_split = cs_subset_bool(NeoMutt->sub, "thread_subject_split");
+  if (c_thread_subject_split && split_subject_changes(m, &top))
+    OptSortSubthreads = true; // the threads they left: their sort keys
+
   /* detach everything from the temporary top node */
   for (thread = top.child; thread; thread = thread->next)
   {
@@ -1360,7 +1649,10 @@ void mutt_sort_threads(struct ThreadsContext *tctx, bool init)
   check_subjects(mv, init);
 
   const bool c_strict_threads = cs_subset_bool(NeoMutt->sub, "strict_threads");
-  if (!c_strict_threads)
+  // Joined by subject: as Proton does (see join_subject_threads()), or NeoMutt's way
+  if (!c_strict_threads && c_thread_subject_split)
+    join_subject_threads(tctx);
+  else if (!c_strict_threads)
     pseudo_threads(tctx);
 
   /* if $sort_aux or similar changed after the mailbox is sorted, then

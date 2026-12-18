@@ -74,6 +74,8 @@
 struct SBarPrivateData
 {
   char *display; ///< Cached display string
+  char *fill;    ///< Drawn as a rule of this, the title in it (NULL: a bar)
+  int cid;       ///< The rule's colour, see #ColorId
 };
 
 /**
@@ -98,6 +100,21 @@ static int sbar_repaint(struct MuttWindow *win)
 
   mutt_window_move(win, 0, 0);
 
+  if (priv->fill)
+  {
+    // "━━ Title ━━━━━━━━━━": cut to the width
+    struct Buffer *rule = buf_pool_get();
+    buf_printf(rule, "%s%s %s ", priv->fill, priv->fill, NONULL(priv->display));
+    for (int i = 0; i < win->state.cols; i++)
+      buf_addstr(rule, priv->fill);
+    mutt_curses_set_normal_backed_color_by_id(priv->cid);
+    mutt_window_move(win, 0, 0);
+    mutt_paddstr(win, win->state.cols, buf_string(rule));
+    mutt_curses_set_color_by_id(MT_COLOR_NORMAL);
+    buf_pool_release(&rule);
+    return 0;
+  }
+
   mutt_curses_set_normal_backed_color_by_id(MT_COLOR_STATUS);
   mutt_window_move(win, 0, 0);
   mutt_paddstr(win, win->state.cols, priv->display);
@@ -121,15 +138,16 @@ static int sbar_color_observer(struct NotifyCallback *nc)
     return -1;
 
   struct EventColor *ev_c = nc->event_data;
+  struct MuttWindow *win_sbar = nc->global_data;
+  const struct SBarPrivateData *priv = win_sbar->wdata;
 
   // MT_COLOR_MAX is sent on `uncolor *`
   if ((ev_c->cid != MT_COLOR_STATUS) && (ev_c->cid != MT_COLOR_NORMAL) &&
-      (ev_c->cid != MT_COLOR_MAX))
+      (ev_c->cid != MT_COLOR_MAX) && !(priv && priv->fill && (ev_c->cid == priv->cid)))
   {
     return 0;
   }
 
-  struct MuttWindow *win_sbar = nc->global_data;
 
   win_sbar->actions |= WA_REPAINT;
   mutt_debug(LL_DEBUG5, "color done, request WA_REPAINT\n");
@@ -183,6 +201,7 @@ static void sbar_wdata_free(struct MuttWindow *win, void **ptr)
   struct SBarPrivateData *priv = *ptr;
 
   FREE(&priv->display);
+  FREE(&priv->fill);
 
   FREE(ptr);
 }
@@ -231,6 +250,26 @@ void sbar_set_title(struct MuttWindow *win, const char *title)
 
   struct SBarPrivateData *priv = win->wdata;
   mutt_str_replace(&priv->display, title);
+
+  win->actions |= WA_REPAINT;
+}
+
+/**
+ * sbar_set_rule - Draw the Simple Bar as a rule, its title in it
+ * @param win  Simple Bar Window
+ * @param fill What the rule is made of, e.g. "━"; NULL, a bar again
+ * @param cid  Colour of the rule, e.g. #MT_COLOR_ATTACHMENT
+ *
+ * "━━ Title ━━━━━━━━": a separator, for a pane under other text.
+ */
+void sbar_set_rule(struct MuttWindow *win, const char *fill, int cid)
+{
+  if (!win || !win->wdata)
+    return;
+
+  struct SBarPrivateData *priv = win->wdata;
+  mutt_str_replace(&priv->fill, fill);
+  priv->cid = cid;
 
   win->actions |= WA_REPAINT;
 }

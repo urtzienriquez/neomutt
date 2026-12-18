@@ -5438,6 +5438,16 @@
 ** See also $$strict_threads, and $$sort_re.
 */
 
+{ "thread_subject_split", DT_BOOL, false },
+/*
+** .pp
+** If \fIset\fP, a reply whose subject differs from the message it answers
+** starts a thread of its own, as Proton Mail starts a conversation for it.
+** Subjects are compared without "Re:", "Fwd:", "TR:", "AW:", ... and
+** "[tags]" in front, and ignoring case.  A later reply that goes back to the
+** first subject can still join that thread by subject, see $$strict_threads.
+*/
+
 { "tilde", DT_BOOL, false },
 /*
 ** .pp

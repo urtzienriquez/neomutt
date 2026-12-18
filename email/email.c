@@ -29,6 +29,7 @@
  */
 
 #include "config.h"
+#include <ctype.h>
 #include <stdbool.h>
 #include <string.h>
 #include "mutt/lib.h"
@@ -204,4 +205,98 @@ void header_free(struct ListHead *hdrlist, struct ListNode *target)
   STAILQ_REMOVE(hdrlist, target, ListNode, entries);
   FREE(&target->data);
   FREE(&target);
+}
+
+/**
+ * email_subject_key - A subject, as conversations are matched on it
+ * @param[in]  subj Subject
+ * @param[out] buf  Key: no "Re:", "Fwd:", "TR:", "AW:", ... or "[tag]" in front,
+ *                  lower case, spaces squeezed
+ * @retval true There's a subject left (not "(No Subject)", or the like)
+ *
+ * As webmail does: "RE: TR: Re: [EXT] Follow up" is "follow up".  Proton keeps
+ * a conversation to one such subject: so do the conversation reader and, with
+ * $thread_subject_split, the threads of the list.
+ */
+bool email_subject_key(const char *subj, struct Buffer *buf)
+{
+  static const char *const prefixes[] = {
+    "re", "fw", "fwd", "tr", "aw", "wg", "sv", "vs", "vb", "r", "rif",
+    "i", "antw", "odp", "res", "enc", "rv", "ref", "fyi", "wtr", "doorst",
+  };
+  buf_reset(buf);
+  if (!subj)
+    return false;
+
+  const char *s = subj;
+  while (true)
+  {
+    while ((*s == ' ') || (*s == '\t'))
+      s++;
+    // "[tag]" in front
+    if (*s == '[')
+    {
+      const char *end = strchr(s, ']');
+      if (end && (end - s < 32))
+      {
+        s = end + 1;
+        continue;
+      }
+    }
+    // "Re:", "RE[2]:", "Fwd :", "TR :" (French), "AW:" (German), ...
+    size_t len = 0;
+    while (isalpha((unsigned char) s[len]))
+      len++;
+    if ((len == 0) || (len > 6))
+      break;
+    bool known = false;
+    for (size_t i = 0; !known && (i < countof(prefixes)); i++)
+      known = (strlen(prefixes[i]) == len) && mutt_istrn_equal(s, prefixes[i], len);
+    if (!known)
+      break;
+    const char *p = s + len;
+    if (*p == '[')
+    {
+      const char *end = strchr(p, ']');
+      if (!end || (end - p > 6))
+        break;
+      p = end + 1;
+    }
+    while (*p == ' ')
+      p++;
+    if ((*p != ':') && (strncmp(p, "\xef\xbc\x9a", 3) != 0)) // ':' or '：'
+      break;
+    s = p + ((*p == ':') ? 1 : 3);
+  }
+
+  bool space = false;
+  for (; *s; s++)
+  {
+    if (isspace((unsigned char) *s))
+    {
+      space = true;
+      continue;
+    }
+    if (space && !buf_is_empty(buf))
+      buf_addch(buf, ' ');
+    space = false;
+    buf_addch(buf, tolower((unsigned char) *s));
+  }
+
+  // What mail programs write for no subject is no subject: thousands of
+  // unrelated messages have it, so nothing is grouped by it (nor by Proton)
+  static const char *const none[] = {
+    "(no subject)", "no subject",     "(sin asunto)",   "(sense assumpte)",
+    "(sans objet)", "(kein betreff)", "(senza oggetto)", "(sem assunto)",
+    "(geen onderwerp)", "(none)",
+  };
+  for (size_t i = 0; i < countof(none); i++)
+  {
+    if (mutt_str_equal(buf_string(buf), none[i]))
+    {
+      buf_reset(buf);
+      break;
+    }
+  }
+  return !buf_is_empty(buf);
 }

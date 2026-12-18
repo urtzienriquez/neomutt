@@ -864,6 +864,9 @@ void imap_expunge_mailbox(struct Mailbox *m, bool resort)
     if (!e)
       break;
 
+    if ((e->index == INT_MAX) && !e->edata)
+      continue; // expunged before, still in a mailbox no view cleans up
+
     if (e->index == INT_MAX)
     {
       mutt_debug(LL_DEBUG2, "Expunging message UID %u\n", imap_edata_get(e)->uid);
@@ -1282,6 +1285,37 @@ enum MxStatus imap_check_mailbox(struct Mailbox *m, bool force)
   if (force)
     m->last_checked = 0; // force a check on the next mx_mbox_check() call
   return check;
+}
+
+/**
+ * imap_check_mailbox_now - Check a mailbox on the server now
+ * @param m Mailbox
+ * @retval enum #MxStatus
+ *
+ * Unlike mx_mbox_check(), it asks the server (NOOP) whenever it's called, and
+ * applies what was expunged there: for a mailbox kept open in the background.
+ */
+enum MxStatus imap_check_mailbox_now(struct Mailbox *m)
+{
+  imap_allow_reopen(m);
+  enum MxStatus rc = imap_check_mailbox(m, true);
+  imap_disallow_reopen(m); // reading headers allows it again
+  if (m)
+    m->last_checked = mutt_date_now();
+  return rc;
+}
+
+/**
+ * imap_hold_expunges - Apply expunges only when the mailbox is checked
+ * @param m Mailbox
+ *
+ * For a mailbox in the background: what the server expunges stays (marked)
+ * until imap_check_mailbox_now(), the caller taking the messages out after.
+ * Opening it allows them anytime.
+ */
+void imap_hold_expunges(struct Mailbox *m)
+{
+  imap_disallow_reopen(m);
 }
 
 /**

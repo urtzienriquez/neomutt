@@ -109,6 +109,17 @@ enum UseThreads
 extern const struct EnumDef UseThreadsTypeDef;
 
 int mutt_traverse_thread(struct Email *e, MuttThreadFlags flag);
+
+/**
+ * @ingroup thread_api
+ * thread_conversation_t - The conversation of an email, as one is gathered across folders
+ * @param m Mailbox of the list
+ * @param e Email
+ * @retval ptr  The conversation: the same pointer for all its messages
+ * @retval NULL Not known
+ */
+typedef const void *(*thread_conversation_t)(struct Mailbox *m, const struct Email *e);
+extern thread_conversation_t ThreadConversationOf;
 #define mutt_collapse_thread(e)         mutt_traverse_thread(e, MUTT_THREAD_COLLAPSE)
 #define mutt_uncollapse_thread(e)       mutt_traverse_thread(e, MUTT_THREAD_UNCOLLAPSE)
 #define mutt_thread_contains_unread(e)  mutt_traverse_thread(e, MUTT_THREAD_UNREAD)

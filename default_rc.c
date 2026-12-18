@@ -41,7 +41,11 @@ const char *const DefaultRc[] = {
   "set sort = reverse-last-date",
   "set collapse_all",
   "set sort_aux = date",
-  "set index_format = \"%Z   %-24.24{thread-authors}  %<M?[%M] &>%s%>  %<[d?%[%H:%M]&%<[y?%[%d %b]&%[%d/%m/%y]>>  \"",
+  "set thread_subject_split", // a reply with a new subject: a thread of its own, as in Proton
+  // Replies and forwards as other programs mark them ("RE:", Outlook's "TR:",
+  // "AW:", "WG:", ...): threaded with the rest of their conversation, as webmail does
+  "set reply_regex = '^((re|aw|sv|vs|antw|odp|fwd?|tr|wg)(\\[[0-9]+\\])*[[:space:]]*:[[:space:]]*)*'",
+  "set index_format = \"%Z   %-24.24{thread-authors}  %<zC?[%zC] &>%s%>  %<[d?%[%H:%M]&%<[y?%[%d %b]&%[%d/%m/%y]>>  \"",
   "set flag_chars = \"✓★✗d↩●●●●- \"",
   "set compose_format = \"  New message    %l  \"", // as $status_format: plain words, no dashes
   "set attach_format = \" %t%D %T%d%>  %m/%M  %s  \"", // the name, the type, the size
@@ -78,6 +82,8 @@ const char *const DefaultRc[] = {
   "hdr_order from: to: cc: date: subject:",
   "alternative_order text/plain text/enriched text/html",
   "auto_view text/html",
+  // A file attached is an attachment: its line, not its content in the text
+  "set honor_disposition",
   "set pager_format = \"  %s%*  %n    %<X?%X attached    &>%[%a %d %b %Y, %H:%M]  \"",
   "set pager_context = 3",
   "set pager_stop",

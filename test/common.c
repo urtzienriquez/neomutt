@@ -484,6 +484,8 @@ void mutt_thread_collapse_collapsed(struct ThreadsContext *tctx)
 {
 }
 
+thread_conversation_t ThreadConversationOf = NULL;
+
 int mutt_thread_set_flag(struct Mailbox *m, struct Email *e,
                          enum MessageType flag, bool bf, bool subthread)
 {

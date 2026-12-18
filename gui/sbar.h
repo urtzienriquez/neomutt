@@ -27,5 +27,6 @@ struct MuttWindow;
 
 struct MuttWindow *sbar_new(void);
 void sbar_set_title(struct MuttWindow *win, const char *title);
+void sbar_set_rule (struct MuttWindow *win, const char *fill, int cid);
 
 #endif /* MUTT_GUI_SBAR_H */

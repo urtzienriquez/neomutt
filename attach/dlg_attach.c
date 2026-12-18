@@ -472,13 +472,31 @@ bool attach_pane_open(struct MuttWindow *panel, struct Mailbox *m, struct Email 
 
   struct MuttWindow *win_sbar = sbar_new();
   char title[256] = { 0 };
+  char files[64] = { 0 };
   const struct Address *from = e->env ? TAILQ_FIRST(&e->env->from) : NULL;
   const char *who = from ? (from->personal ? buf_string(from->personal) : buf_string(from->mailbox)) : NULL;
-  if (who)
-    snprintf(title, sizeof(title), _("  Attachments · %s  "), who);
+  /* L10N: How many attachments a message has, in the title of their pane */
+  // The files: not the parts the message is made of (its text, multiparts)
+  int nfiles = 0;
+  for (int i = 0; i < actx->idxlen; i++)
+  {
+    const struct Body *b = actx->idx[i]->body;
+    if (b && (b->type != TYPE_MULTIPART) &&
+        (b->filename || b->d_filename || (b->disposition == DISP_ATTACH)))
+    {
+      nfiles++;
+    }
+  }
+  snprintf(files, sizeof(files), ngettext("%d file", "%d files", nfiles), nfiles);
+  if (who && (nfiles > 0))
+    snprintf(title, sizeof(title), _("Attachments · %s · %s"), who, files);
+  else if (who)
+    snprintf(title, sizeof(title), _("Attachments · %s"), who);
   else
-    snprintf(title, sizeof(title), _("  Attachments  "));
+    snprintf(title, sizeof(title), _("Attachments"));
   sbar_set_title(win_sbar, title);
+  // A rule, coloured as the attachments: where the message ends, the pane starts
+  sbar_set_rule(win_sbar, "━", MT_COLOR_ATTACHMENT);
   mutt_window_add_child(win, win_sbar);
   mutt_window_add_child(win, win_menu);
 

@@ -538,6 +538,60 @@ bool index_next_undeleted(struct MuttWindow *win_index)
 }
 
 /**
+ * ea_add_answered - The message a reply or a forward is for
+ * @param ea         Empty EmailArray to populate
+ * @param mv         Current MailboxView
+ * @param e          Current Email
+ * @param use_tagged Use tagged Emails
+ * @retval num Number of selected emails
+ *
+ * A collapsed thread is a conversation: the reply is to its latest message, as
+ * in Proton, not to all of them at once (each would be in In-Reply-To).  The
+ * latest not from me: replying to my own would be to myself.  Tagged messages
+ * are as they were.
+ */
+static int ea_add_answered(struct EmailArray *ea, struct MailboxView *mv,
+                           struct Email *e, bool use_tagged)
+{
+  if (use_tagged || !e || !e->collapsed || !e->thread || (e->num_hidden < 2) ||
+      !mutt_using_threads())
+  {
+    return ea_add_tagged(ea, mv, e, use_tagged);
+  }
+
+  struct Email *latest = NULL;      // latest not from me
+  struct Email *latest_any = NULL;  // latest
+  struct MuttThread *top = e->thread;
+  while (top->parent)
+    top = top->parent;
+  struct MuttThread *t = top;
+  while (t)
+  {
+    struct Email *et = t->message;
+    if (et && et->visible && !et->deleted && et->env)
+    {
+      if (!latest_any || (et->date_sent > latest_any->date_sent))
+        latest_any = et;
+      const struct Address *from = TAILQ_FIRST(&et->env->from);
+      if (!(from && mutt_addr_is_user(from)) && (!latest || (et->date_sent > latest->date_sent)))
+        latest = et;
+    }
+    if (t->child)
+    {
+      t = t->child;
+      continue;
+    }
+    while ((t != top) && !t->next)
+      t = t->parent;
+    if (t == top)
+      break;
+    t = t->next;
+  }
+  ARRAY_ADD(ea, latest ? latest : (latest_any ? latest_any : e));
+  return ARRAY_SIZE(ea);
+}
+
+/**
  * ea_add_selection - Build a working set of Emails for an action
  * @param ea         Empty EmailArray to populate
  * @param mv         Current MailboxView
@@ -1330,7 +1384,7 @@ static int op_forward_message(struct IndexFunctionData *fdata, const struct KeyE
   if (!shared->email)
     return FR_NO_ACTION;
   struct EmailArray ea = ARRAY_HEAD_INITIALIZER;
-  ea_add_tagged(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
+  ea_add_answered(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
   const bool c_pgp_auto_decode = cs_subset_bool(shared->sub, "pgp_auto_decode");
   if (c_pgp_auto_decode &&
       (priv->tag_prefix || !(shared->email->security & PGP_TRADITIONAL_CHECKED)))
@@ -1365,7 +1419,7 @@ static int op_reply_to_all(struct IndexFunctionData *fdata, const struct KeyEven
   if (!shared->email)
     return FR_NO_ACTION;
   struct EmailArray ea = ARRAY_HEAD_INITIALIZER;
-  ea_add_tagged(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
+  ea_add_answered(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
   const bool c_pgp_auto_decode = cs_subset_bool(shared->sub, "pgp_auto_decode");
   if (c_pgp_auto_decode &&
       (priv->tag_prefix || !(shared->email->security & PGP_TRADITIONAL_CHECKED)))
@@ -1459,7 +1513,7 @@ static int op_reply_to_list(struct IndexFunctionData *fdata, const struct KeyEve
   if (!shared->email)
     return FR_NO_ACTION;
   struct EmailArray ea = ARRAY_HEAD_INITIALIZER;
-  ea_add_tagged(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
+  ea_add_answered(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
   const bool c_pgp_auto_decode = cs_subset_bool(shared->sub, "pgp_auto_decode");
   if (c_pgp_auto_decode &&
       (priv->tag_prefix || !(shared->email->security & PGP_TRADITIONAL_CHECKED)))
@@ -3099,7 +3153,7 @@ static int op_reply_to_sender(struct IndexFunctionData *fdata, const struct KeyE
   if (!shared->email)
     return FR_NO_ACTION;
   struct EmailArray ea = ARRAY_HEAD_INITIALIZER;
-  ea_add_tagged(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
+  ea_add_answered(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
   const bool c_pgp_auto_decode = cs_subset_bool(shared->sub, "pgp_auto_decode");
   if (c_pgp_auto_decode &&
       (priv->tag_prefix || !(shared->email->security & PGP_TRADITIONAL_CHECKED)))
@@ -3890,7 +3944,7 @@ static int op_nntp_post(struct IndexFunctionData *fdata, const struct KeyEvent *
     else
     {
       struct EmailArray ea = ARRAY_HEAD_INITIALIZER;
-      ea_add_tagged(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
+      ea_add_answered(&ea, shared->mailbox_view, shared->email, priv->tag_prefix);
       mutt_send_message(((op == OP_INM_NNTP_FOLLOWUP_MESSAGE) ? SEND_REPLY : SEND_FORWARD) | SEND_NEWS,
                         NULL, NULL, shared->mailbox, &ea, shared->sub);
       ARRAY_FREE(&ea);

@@ -136,6 +136,7 @@ enum ExpandoDataEmail
   ED_EMA_ATTACHMENT_COUNT = 1, ///< Email, mutt_count_body_parts()
   ED_EMA_BODY_CHARACTERS,      ///< Body.length
   ED_EMA_COMBINED_FLAGS,       ///< Email.read, Email.old, thread_is_new(), ...
+  ED_EMA_CONVERSATION_COUNT,   ///< Email.thread, conversation_count()
   ED_EMA_CRYPTO_FLAGS,         ///< Email.security, #SecurityFlags
   ED_EMA_DATE_FORMAT,          ///< Email.date_sent
   ED_EMA_DATE_FORMAT_LOCAL,    ///< Email.date_sent
@@ -223,6 +224,7 @@ bool          email_cmp_strict(const struct Email *e1, const struct Email *e2);
 void          email_free      (struct Email **ptr);
 struct Email *email_new       (void);
 size_t        email_get_size  (const struct Email *e);
+bool          email_subject_key(const char *subj, struct Buffer *buf);
 
 struct ListNode *header_add   (struct ListHead *hdrlist, const char *header);
 struct ListNode *header_find  (const struct ListHead *hdrlist, const char *header);
