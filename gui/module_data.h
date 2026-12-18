@@ -39,6 +39,7 @@ struct GuiModuleData
   struct MuttWindow     *root_window;         ///< Parent of all Windows
   struct MuttWindow     *utility_window;      ///< Utility Window
   bool                   ts_supported;        ///< Terminal Setting is supported
+  bool                   program_status_supported; ///< Terminal takes OSC 7501 program status
 };
 
 #endif /* MUTT_GUI_MODULE_DATA_H */

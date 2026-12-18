@@ -44,6 +44,7 @@
 #include "config/lib.h"
 #include "core/lib.h"
 #include "parse.h"
+#include "key/lib.h"
 #include "pager/lib.h"
 #include "parse/lib.h"
 #include "globals.h"
@@ -113,6 +114,23 @@ enum CommandResult parse_echo(const struct Command *cmd, struct Buffer *line,
   mutt_sleep(0);
 
   buf_pool_release(&token);
+  return MUTT_CMD_SUCCESS;
+}
+
+/**
+ * parse_quit - Parse the 'q', 'quit', 'q!' and 'wq' commands - Implements Command::parse() - @ingroup command_parse
+ *
+ * Like Vim's: leave every screen and quit.  q! doesn't save the changes.
+ */
+enum CommandResult parse_quit(const struct Command *cmd, struct Buffer *line,
+                              const struct ParseContext *pc, struct ParseError *pe)
+{
+  if (!OptGui)
+  {
+    buf_printf(pe->message, _("%s: only from inside NeoMutt"), cmd->name);
+    return MUTT_CMD_WARNING;
+  }
+  km_request_quit(!mutt_str_equal(cmd->name, "q!"));
   return MUTT_CMD_SUCCESS;
 }
 

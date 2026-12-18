@@ -362,6 +362,7 @@ const struct ExpandoDefinition IndexFormatDef[] = {
   { "Z",  "combined-flags",      ED_EMAIL,    ED_EMA_COMBINED_FLAGS,      NULL },
   { "zc", "crypto-flags",        ED_EMAIL,    ED_EMA_CRYPTO_FLAGS,        NULL },
   { "zs", "status-flags",        ED_EMAIL,    ED_EMA_STATUS_FLAGS,        NULL },
+  { "zA", "thread-authors",      ED_EMAIL,    ED_EMA_THREAD_AUTHORS,      NULL },
   { "zt", "message-flags",       ED_EMAIL,    ED_EMA_MESSAGE_FLAGS,       NULL },
   { "[",  NULL,                  ED_EMAIL,    ED_EMA_DATE_STRF_LOCAL,     parse_index_date_local },
   { "{",  NULL,                  ED_EMAIL,    ED_EMA_DATE_STRF,           parse_index_date },
@@ -469,6 +470,9 @@ struct ConfigDef MainVars[] = {
   },
   { "key_timeout_partial", DT_NUMBER|D_INTEGER_NOT_NEGATIVE, 700, 0, key_timeout_validator,
     "Timeout (ms) to wait for more keys after a partial match"
+  },
+  { "key_hints", DT_BOOL, true, 0, NULL,
+    "Show the main keys of the screen in the message line, while it is empty"
   },
   { "local_date_header", DT_BOOL, true, 0, NULL,
     "Convert the date in the Date header of sent emails into local timezone, UTC otherwise"
@@ -622,6 +626,9 @@ struct ConfigDef MainVars[] = {
   },
   { "weed", DT_BOOL, true, 0, NULL,
     "Filter headers when displaying/forwarding/printing/replying"
+  },
+  { "which_key", DT_BOOL, true, 0, NULL,
+    "After a prefix key (g, z, ...) and a pause ($key_timeout_partial), show what can follow"
   },
   { "wrap", DT_NUMBER, 0, 0, NULL,
     "Width to wrap text in the pager"

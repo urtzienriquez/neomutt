@@ -102,6 +102,7 @@ static bool gui_gui_init(struct NeoMutt *n)
 
   /* check whether terminal status is supported (must follow curses init) */
   mod_data->ts_supported = mutt_ts_capability();
+  mod_data->program_status_supported = mutt_program_status_capability();
   mutt_resize_screen();
   log_gui();
 

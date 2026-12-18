@@ -142,7 +142,7 @@ static void draw_preview(struct MuttWindow *win, struct PreviewWindowData *wdata
 
   // Reset preview window and status bar.
   mutt_window_clear(win);
-  sbar_set_title(wdata->bar, _("-- Preview"));
+  sbar_set_title(wdata->bar, _("  Preview"));
 
   // Check for valid content type and disposition
   if ((e->body->disposition != DISP_INLINE) || (e->body->type != TYPE_TEXT))
@@ -237,7 +237,7 @@ static void draw_preview(struct MuttWindow *win, struct PreviewWindowData *wdata
       percent = 100.0 / content_lines * (wdata->scroll_offset + row);
 
     // TODO: having the percentage right-aligned would be nice
-    snprintf(title, sizeof(title), _("-- Preview (%.0f%%)"), percent);
+    snprintf(title, sizeof(title), _("  Preview    %.0f%%"), percent);
     sbar_set_title(wdata->bar, title);
 
     if (content_lines > (wdata->scroll_offset + row))

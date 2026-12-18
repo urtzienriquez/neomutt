@@ -40,6 +40,11 @@ void mutt_attach_init(struct AttachCtx *actx);
 void mutt_update_tree(struct AttachCtx *actx);
 
 void dlg_attach(struct ConfigSubset *sub, struct MailboxView *mv, struct Email *e, FILE *fp, bool attach_msg);
+bool attach_pane_is_open(void);
+void attach_pane_close(void);
+bool attach_pane_open(struct MuttWindow *panel, struct Mailbox *m, struct Email *e);
+int  attach_pane_focus(void);
+void dlg_attach_mailbox(struct ConfigSubset *sub, struct Mailbox *m, struct Email *e, FILE *fp, bool attach_msg);
 
 void mutt_attach_save_path(struct Buffer *buf, struct Body *b, const char *dir);
 void mutt_generate_recvattach_list(struct AttachCtx *actx, struct Email *e, struct Body *parts, FILE *fp, int parent_type, int level, bool decrypted);

@@ -185,11 +185,34 @@ int node_conddate_render(const struct ExpandoNode *node,
 
   const struct NodeCondDatePrivate *priv = node->ndata;
 
+  // The cutoff is the same for every row drawn in a second: work it out once.
+  // (mktime() reads the time zone from disk each time it's called.)
+  static struct
+  {
+    time_t at;      ///< When it was worked out
+    char period;    ///< Unit
+    int count;      ///< Number of units
+    time_t cutoff;  ///< Cutoff
+  } cache[8] = { 0 };
+  const time_t now = mutt_date_now();
+  const size_t slot = ((unsigned char) priv->period + (unsigned int) priv->count) % countof(cache);
   time_t t_cutoff;
-  if (priv->count == 0)
-    t_cutoff = cutoff_this(priv->period);
+  if ((cache[slot].at == now) && (now != 0) && (cache[slot].period == priv->period) &&
+      (cache[slot].count == priv->count))
+  {
+    t_cutoff = cache[slot].cutoff;
+  }
   else
-    t_cutoff = cutoff_number(priv->period, priv->count);
+  {
+    if (priv->count == 0)
+      t_cutoff = cutoff_this(priv->period);
+    else
+      t_cutoff = cutoff_number(priv->period, priv->count);
+    cache[slot].at = now;
+    cache[slot].period = priv->period;
+    cache[slot].count = priv->count;
+    cache[slot].cutoff = t_cutoff;
+  }
 
   return (t_test > t_cutoff); // bool-ify
 }

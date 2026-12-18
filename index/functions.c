@@ -53,6 +53,7 @@
 #include "ncrypt/lib.h"
 #include "nntp/lib.h"
 #include "pager/lib.h"
+#include "pager/conversation.h"
 #include "pattern/lib.h"
 #include "pop/lib.h"
 #include "progress/lib.h"
@@ -102,6 +103,9 @@ static const struct MenuFuncOp OpIndex[] = { /* map: index */
   { "create-message-hotkey",               OP_IND_CREATE_MESSAGE_HOTKEY },
   { "delete-message",                      OP_IND_DELETE_MESSAGE },
   { "delete-pattern",                      OP_IND_DELETE_PATTERN },
+  { "conversation",                        OP_IND_CONVERSATION },
+  { "select-next-in-thread",               OP_IND_SELECT_NEXT_IN_THREAD },
+  { "select-previous-in-thread",           OP_IND_SELECT_PREVIOUS_IN_THREAD },
   { "delete-subthread",                    OP_IND_DELETE_SUBTHREAD },
   { "delete-thread",                       OP_IND_DELETE_THREAD },
   { "display-message",                     OP_IND_DISPLAY_MESSAGE },
@@ -292,63 +296,67 @@ static const struct MenuFuncOp OpIndex[] = { /* map: index */
  */
 static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_ATS_EDIT_CONTENT_TYPE,                   "\005" },      // <Ctrl-E>
-  { OP_GDL_EXIT,                                "x" },
-  { OP_GDL_QUIT,                                "q" },
   { OP_GEN_PIPE_ENTRY,                          "|" },
   { OP_GEN_PRINT_ENTRY,                         "p" },
-  { OP_GGL_DISPLAY_LOG,                         "M" },
+  { OP_GGL_DISPLAY_LOG,                         "gm" },
   { OP_GGL_FORGET_PASSPHRASE,                   "\006" },      // <Ctrl-F>
+  { OP_GSL_SELECT_FIRST_ENTRY,                  "gg" },
+  { OP_GSL_SELECT_LAST_ENTRY,                   "G" },
   { OP_GSL_SELECT_NEXT_ENTRY,                   "J" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,               "K" },
   { OP_GTG_TAG_PATTERN,                         "T" },
   { OP_GTG_UNTAG_PATTERN,                       "\024" },      // <Ctrl-T>
   { OP_GTR_SELECT_NEXT_SUBTREE,                 "\033n" },     // <Alt-n>
-  { OP_GTR_SELECT_NEXT_TREE,                    "\016" },      // <Ctrl-N>
+  { OP_GSC_SCROLL_HALF_DOWN,                    "\004" },      // <Ctrl-D>
+  { OP_GSC_SCROLL_HALF_UP,                      "\025" },      // <Ctrl-U>
+  { OP_GSC_SCROLL_PAGE_DOWN,                    "\006" },      // <Ctrl-F>
+  { OP_GSC_SCROLL_PAGE_UP,                      "\002" },      // <Ctrl-B>
+  { OP_GTG_TOGGLE_TAG,                          "x" },
+  { OP_GTR_SELECT_NEXT_TREE,                    "]]" },
   { OP_GTR_SELECT_PREVIOUS_SUBTREE,             "\033p" },     // <Alt-p>
-  { OP_GTR_SELECT_PREVIOUS_TREE,                "\020" },      // <Ctrl-P>
+  { OP_GTR_SELECT_PREVIOUS_TREE,                "[[" },
   { OP_GTR_SELECT_TREE_PARENT_ENTRY,            "P" },
-  { OP_GTR_TOGGLE_ALL_TREES,                    "\033V" },     // <Alt-V>
+  { OP_GTR_FOLD_ALL_TREES,                      "zM" }, // as in Vim: close all
+  { OP_GTR_UNFOLD_ALL_TREES,                    "zR" }, // open all
   { OP_GTR_TOGGLE_TAG_TREE,                     "\033t" },     // <Alt-t>
-  { OP_GTR_TOGGLE_TREE,                         "\033v" },     // <Alt-v>
-  { OP_GVW_LIMIT_ENTRIES,                       "l" },
+  { OP_GTR_TOGGLE_TREE,                         "za" },
+  { OP_GVW_LIMIT_ENTRIES,                       "L" },
   { OP_GVW_SHOW_LIMIT,                          "\033l" },     // <Alt-l>
-  { OP_GVW_SORT_ENTRIES,                        "o" },
-  { OP_GVW_SORT_ENTRIES_REVERSE,                "O" },
+  { OP_GVW_SORT_ENTRIES,                        "s" },
+  { OP_GVW_SORT_ENTRIES_REVERSE,                "S" },
   { OP_IND_BREAK_THREAD,                        "#" },
+  { OP_IND_BROWSE_MAILBOXES,                    "-" },         // up: the folders
   { OP_IND_BROWSE_MAILBOXES,                    "y" },
   { OP_IND_CHANGE_MAILBOX,                      "c" },
   { OP_IND_CHANGE_MAILBOX_READONLY,             "\033c" },     // <Alt-c>
-  { OP_IND_CHANGE_NEWSGROUP,                    "i" },
-  { OP_IND_CHANGE_NEWSGROUP_READONLY,           "\033i" },     // <Alt-i>
   { OP_IND_COMPOSE_MESSAGE,                     "m" },
   { OP_IND_COPY_MESSAGE,                        "C" },
   { OP_IND_COPY_MESSAGE_DECODED,                "\033C" },     // <Alt-C>
-  { OP_IND_CREATE_ALIAS,                        "a" },
+  { OP_IND_CONVERSATION,                        "<keypadenter>" },
+  { OP_IND_CONVERSATION,                        "\n" },        // <Enter>
+  { OP_IND_CONVERSATION,                        "\r" },        // <Return>
+  { OP_IND_CREATE_ALIAS,                        "A" },
   { OP_IND_CREATE_MESSAGE_HOTKEY,               "~" },
   { OP_IND_DELETE_MESSAGE,                      "d" },
-  { OP_IND_DELETE_PATTERN,                      "D" },
+  { OP_IND_DELETE_PATTERN,                      "\033D" },     // <Alt-D>
   { OP_IND_DELETE_SUBTHREAD,                    "\033d" },     // <Alt-d>
-  { OP_IND_DELETE_THREAD,                       "\004" },      // <Ctrl-D>
-  { OP_IND_DISPLAY_MESSAGE,                     " " },         // <Space>
-  { OP_IND_DISPLAY_MESSAGE,                     "<keypadenter>" },
-  { OP_IND_DISPLAY_MESSAGE,                     "\n" },        // <Enter>
-  { OP_IND_DISPLAY_MESSAGE,                     "\r" },        // <Return>
-  { OP_IND_DISPLAY_MESSAGE_HEADERS,             "h" },
+  { OP_IND_DELETE_THREAD,                       "D" },
+  { OP_IND_DISPLAY_MESSAGE,                     "o" },         // the only key that opens a message
+  { OP_IND_DISPLAY_MESSAGE_HEADERS,             "H" },
   { OP_IND_EDIT_RAW_MESSAGE,                    "e" },
   { OP_IND_EDIT_X_LABEL,                        "Y" },
   { OP_IND_LINK_THREADS,                        "&" },
   { OP_IND_MARK_SUBTHREAD_READ,                 "\033r" },     // <Alt-r>
   { OP_IND_MARK_THREAD_READ,                    "\022" },      // <Ctrl-R>
-  { OP_IND_MOVE_MESSAGE,                        "s" },
+  { OP_IND_MOVE_MESSAGE,                        "M" },
   { OP_IND_MOVE_MESSAGE_DECODED,                "\033s" },     // <Alt-s>
-  { OP_IND_POP_FETCH_MAIL,                      "G" },
-  { OP_IND_RECALL_DRAFT_MESSAGE,                "R" },
+  { OP_IND_RECALL_DRAFT_MESSAGE,                "E" },
   { OP_IND_SELECT_NEXT_NEW_OR_UNREAD_ENTRY,     "\t" },        // <Tab>
-  { OP_IND_SELECT_NEXT_UNDELETED_ENTRY,         "<down>" },
-  { OP_IND_SELECT_NEXT_UNDELETED_ENTRY,         "j" },
+  { OP_GSL_SELECT_NEXT_ENTRY,                   "<down>" },
+  { OP_GSL_SELECT_NEXT_ENTRY,                   "j" },          // every message, marked ones too
   { OP_IND_SELECT_PREVIOUS_NEW_OR_UNREAD_ENTRY, "\033\t" },    // <Alt-Tab>
-  { OP_IND_SELECT_PREVIOUS_UNDELETED_ENTRY,     "<up>" },
-  { OP_IND_SELECT_PREVIOUS_UNDELETED_ENTRY,     "k" },
+  { OP_GSL_SELECT_PREVIOUS_ENTRY,               "<up>" },
+  { OP_GSL_SELECT_PREVIOUS_ENTRY,               "k" },
   { OP_IND_SEND_PGP_KEY,                        "\033k" },     // <Alt-k>
   { OP_IND_SET_FLAG,                            "w" },
   { OP_IND_SHOW_MAILBOXES,                      "." },
@@ -356,23 +364,21 @@ static const struct MenuOpSeq IndexDefaultBindings[] = { /* map: index */
   { OP_IND_SYNC_MAILBOX,                        "$" },
   { OP_IND_TOGGLE_IMPORTANT_FLAG,               "F" },
   { OP_IND_TOGGLE_MAILBOX_READONLY,             "%" },
-  { OP_IND_TOGGLE_NEW_FLAG,                     "N" },
   { OP_IND_UNDELETE_MESSAGE,                    "u" },
-  { OP_IND_UNDELETE_PATTERN,                    "U" },
+  { OP_IND_UNDELETE_PATTERN,                    "\033U" },     // <Alt-U>
   { OP_IND_UNDELETE_SUBTHREAD,                  "\033u" },     // <Alt-u>
-  { OP_IND_UNDELETE_THREAD,                     "\025" },      // <Ctrl-U>
   { OP_IND_UNSET_FLAG,                          "W" },
   { OP_IND_VIEW_ADDRESS_QUERY,                  "Q" },
-  { OP_IND_VIEW_ATTACHMENTS,                    "v" },
+  { OP_IND_VIEW_ATTACHMENTS,                    "a" },
 #ifdef USE_AUTOCRYPT
-  { OP_IND_VIEW_AUTOCRYPT_ACCOUNTS,             "A" },
+  { OP_IND_VIEW_AUTOCRYPT_ACCOUNTS,             "\033A" },     // <Alt-A>
 #endif
   { OP_IND_VIEW_LIST_ACTIONS,                   "\033L" },     // <Alt-L>
   { OP_INM_BOUNCE_MESSAGE,                      "b" },
   { OP_INM_EXTRACT_KEYS,                        "\013" },      // <Ctrl-K>
   { OP_INM_FORWARD_MESSAGE,                     "f" },
-  { OP_INM_REPLY_TO_ALL,                        "g" },
-  { OP_INM_REPLY_TO_LIST,                       "L" },
+  { OP_INM_REPLY_TO_ALL,                        "R" },
+  { OP_INM_REPLY_TO_LIST,                       "gr" },
   { OP_INM_REPLY_TO_SENDER,                     "r" },
   { OP_INM_RESEND_MESSAGE,                      "\033e" },     // <Alt-e>
   { OP_INM_TEST_FOR_INLINE_PGP,                 "\033P" },     // <Alt-P>
@@ -799,6 +805,26 @@ static int op_delete_message(struct IndexFunctionData *fdata, const struct KeyEv
     return FR_NO_ACTION;
   }
 
+  // d again on what's marked (a message, a collapsed thread): unmark it
+  bool all_deleted = (event->op == OP_IND_DELETE_MESSAGE);
+  struct Email **ep = NULL;
+  ARRAY_FOREACH(ep, &ea)
+  {
+    if (!(*ep)->deleted)
+    {
+      all_deleted = false;
+      break;
+    }
+  }
+  if (all_deleted)
+  {
+    mutt_emails_set_flag(shared->mailbox, &ea, MUTT_DELETE, false);
+    mutt_emails_set_flag(shared->mailbox, &ea, MUTT_PURGE, false);
+    ARRAY_FREE(&ea);
+    menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+    return FR_SUCCESS;
+  }
+
   mutt_emails_set_flag(shared->mailbox, &ea, MUTT_DELETE, true);
   mutt_emails_set_flag(shared->mailbox, &ea, MUTT_PURGE, (event->op == OP_IND_PURGE_MESSAGE));
   const bool c_delete_untag = cs_subset_bool(shared->sub, "delete_untag");
@@ -1010,7 +1036,7 @@ static int op_show_sender_address(struct IndexFunctionData *fdata, const struct 
  * - OP_IND_DISPLAY_MESSAGE
  * - OP_GSL_ACTIVATE_ENTRY
  */
-static int op_display_message(struct IndexFunctionData *fdata, const struct KeyEvent *event)
+static int display_message(struct IndexFunctionData *fdata, const struct KeyEvent *event)
 {
   struct IndexSharedData *shared = fdata->shared;
   struct IndexPrivateData *priv = fdata->priv;
@@ -1042,6 +1068,8 @@ static int op_display_message(struct IndexFunctionData *fdata, const struct KeyE
 
   OptNeedResort = false;
 
+  // A thread opened from its collapsed row closes again when the message does
+  const bool reopen_collapsed = mutt_using_threads() && shared->email->collapsed;
   if (mutt_using_threads() && shared->email->collapsed)
   {
     mutt_uncollapse_thread(shared->email);
@@ -1087,7 +1115,30 @@ static int op_display_message(struct IndexFunctionData *fdata, const struct KeyE
                  shared->mailbox->msg_count, shared);
   }
 
+  if (reopen_collapsed && mutt_using_threads() && shared->email &&
+      !shared->email->collapsed && mutt_thread_can_collapse(shared->email))
+  {
+    mutt_collapse_thread(shared->email);
+    mutt_set_vnum(shared->mailbox);
+    update_thread_email(priv, shared->email);
+    menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+  }
+
   return op;
+}
+
+static int op_conversation(struct IndexFunctionData *fdata, const struct KeyEvent *event);
+
+/**
+ * op_display_message - Display a message - Implements ::index_function_t - @ingroup index_function_api
+ *
+ * o reads the message with its whole conversation, see op_conversation()
+ */
+static int op_display_message(struct IndexFunctionData *fdata, const struct KeyEvent *event)
+{
+  if ((event->op == OP_IND_DISPLAY_MESSAGE) && (event->count == 0))
+    return op_conversation(fdata, event);
+  return display_message(fdata, event);
 }
 
 /**
@@ -1755,6 +1806,73 @@ static int op_delete_pattern(struct IndexFunctionData *fdata, const struct KeyEv
   menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
 
   return FR_SUCCESS;
+}
+
+/**
+ * op_conversation - Read the conversation - Implements ::index_function_t - @ingroup index_function_api
+ *
+ * The whole conversation on one page, my replies included, see
+ * mutt_display_conversation().  q comes back to the list as it was.
+ */
+static int op_conversation(struct IndexFunctionData *fdata, const struct KeyEvent *event)
+{
+  struct IndexSharedData *shared = fdata->shared;
+  struct IndexPrivateData *priv = fdata->priv;
+  if (!shared->email || !shared->mailbox)
+    return FR_NO_ACTION;
+  if (!window_is_focused(priv->win_index))
+    return FR_SUCCESS;
+  if (pager_get_pager(fdata->n->sub))
+    return display_message(fdata, &(struct KeyEvent){ 0, OP_IND_DISPLAY_MESSAGE, 0 });
+
+  struct Mailbox *m = shared->mailbox;
+  struct Email *e_row = shared->email;
+  const size_t seq_row = e_row->sequence;
+  exec_message_hook(m, e_row, CMD_MESSAGE_HOOK);
+  OptNeedResort = false;
+
+  // Open the thread meanwhile: a function on a folded thread works on all of it,
+  // but on the page it works on one message
+  const bool folded = mutt_using_threads() && e_row->collapsed;
+  if (folded)
+  {
+    mutt_uncollapse_thread(e_row);
+    mutt_set_vnum(m);
+  }
+
+  const int count_before = m->msg_count;
+  const int rc = mutt_display_conversation(priv->win_index, shared);
+  window_set_focus(priv->win_index);
+
+  // Back to the list as it was: same row, the thread folded again
+  if (shared->mailbox == m)
+  {
+    // New mail, or some gone: lay the list out again (a full sort: only then)
+    if (m->msg_count != count_before)
+      update_index(priv->menu, shared->mailbox_view, MX_STATUS_NEW_MAIL, count_before, shared);
+    // The row's email, if still there (it may have been deleted and synced)
+    struct Email *e_back = NULL;
+    for (int i = 0; i < m->msg_count; i++)
+    {
+      // (the same email: not a new one at the address of one that went)
+      if ((m->emails[i] == e_row) && (m->emails[i]->sequence == seq_row))
+      {
+        e_back = e_row;
+        break;
+      }
+    }
+    if (e_back && folded && mutt_using_threads() && !e_back->collapsed &&
+        mutt_thread_can_collapse(e_back))
+    {
+      mutt_collapse_thread(e_back);
+      mutt_set_vnum(m);
+    }
+    if (e_back)
+      update_thread_email(priv, e_back);
+    index_shared_data_set_email(shared, mutt_get_virt_email(m, menu_get_index(priv->menu)));
+    menu_queue_redraw(priv->menu, MENU_REDRAW_INDEX);
+  }
+  return (rc < 0) ? FR_ERROR : FR_SUCCESS;
 }
 
 /**
@@ -2774,6 +2892,57 @@ static int op_select_next_entry(struct IndexFunctionData *fdata, const struct Ke
     }
   }
 
+  menu_set_index(priv->menu, index);
+  return FR_SUCCESS;
+}
+
+/**
+ * thread_top - The first message of an email's whole thread
+ * @param e Email
+ * @retval ptr Top of its thread, NULL if it has none
+ */
+static struct MuttThread *thread_top(const struct Email *e)
+{
+  if (!e || !e->thread)
+    return NULL;
+  struct MuttThread *t = e->thread;
+  while (t->parent)
+    t = t->parent;
+  return t;
+}
+
+/**
+ * op_select_in_thread - Select the next/previous message, staying in the thread - Implements ::index_function_t - @ingroup index_function_api
+ *
+ * This function handles:
+ * - OP_IND_SELECT_NEXT_IN_THREAD
+ * - OP_IND_SELECT_PREVIOUS_IN_THREAD
+ *
+ * In the flat list, every message is its own thread.
+ */
+static int op_select_in_thread(struct IndexFunctionData *fdata, const struct KeyEvent *event)
+{
+  struct IndexSharedData *shared = fdata->shared;
+  struct IndexPrivateData *priv = fdata->priv;
+  const bool next = (event->op == OP_IND_SELECT_NEXT_IN_THREAD);
+  const struct MuttThread *top = mutt_using_threads() ? thread_top(shared->email) : NULL;
+
+  int index = menu_get_index(priv->menu);
+  for (int count = MAX(event->count, 1); count > 0; count--)
+  {
+    const int candidate = index + (next ? 1 : -1);
+    struct Email *e = mutt_get_virt_email(shared->mailbox, candidate);
+    if (!e || !top || (thread_top(e) != top))
+      break;
+    index = candidate;
+  }
+
+  if (index == menu_get_index(priv->menu))
+  {
+    mutt_message(next ? _("This is the last message of the thread") :
+                        _("This is the first message of the thread"));
+    return FR_NO_ACTION;
+  }
   menu_set_index(priv->menu, index);
   return FR_SUCCESS;
 }
@@ -4048,6 +4217,9 @@ static const struct IndexFunction IndexFunctions[] = {
   { OP_IND_IMAP_FETCH_MAIL,                     op_imap_fetch_mail,                CHECK_NONE },
   { OP_IND_IMAP_LOGOUT_ALL,                     op_imap_logout_all,                CHECK_NONE },
   { OP_IND_LIMIT_THREAD,                        op_limit,                          CHECK_IN_MAILBOX },
+  { OP_IND_CONVERSATION,                        op_conversation,                   CHECK_IN_MAILBOX | CHECK_VISIBLE },
+  { OP_IND_SELECT_NEXT_IN_THREAD,               op_select_in_thread,               CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },
+  { OP_IND_SELECT_PREVIOUS_IN_THREAD,           op_select_in_thread,               CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_VISIBLE },
   { OP_IND_LINK_THREADS,                        op_link_threads,                   CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_READONLY | CHECK_VISIBLE },
   { OP_IND_MARK_SUBTHREAD_READ,                 op_mark_thread_read,               CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_READONLY | CHECK_VISIBLE },
   { OP_IND_MARK_THREAD_READ,                    op_mark_thread_read,               CHECK_IN_MAILBOX | CHECK_MSGCOUNT | CHECK_READONLY | CHECK_VISIBLE },

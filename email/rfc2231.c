@@ -343,6 +343,11 @@ void rfc2231_decode_parameters(struct ParameterList *pl)
 
   if (dirty)
     purge_empty_parameters(pl);
+
+  // A file name, raw or encoded: no direction overrides, nothing invisible
+  struct Parameter *np2 = NULL;
+  TAILQ_FOREACH(np2, pl, entries)
+    mutt_mb_filter_corrupting(np2->value);
 }
 
 /**

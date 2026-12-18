@@ -103,6 +103,9 @@ struct ConfigDef SidebarVars[] = {
   { "sidebar_divider_char", DT_STRING, IP "\342\224\202", 0, NULL, // Box Drawings Light Vertical, U+2502
     "(sidebar) Character to draw between the sidebar and index"
   },
+  { "sidebar_indicator_char", DT_STRING, 0, 0, NULL,
+    "(sidebar) Show the sidebar's cursor as this, in its first column, instead of a coloured line"
+  },
   { "sidebar_folder_indent", DT_BOOL, false, 0, NULL,
     "(sidebar) Indent nested folders"
   },

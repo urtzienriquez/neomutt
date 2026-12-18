@@ -60,6 +60,7 @@ struct EventKeyProgress
   int count;                                 ///< Parsed count prefix, if any
   short key_len;                             ///< Number of keys entered
   keycode_t keys[KEY_SEQ_MAX_LEN];           ///< Entered keys
+  bool stalled;                              ///< A prefix, then a pause: show what can follow
 };
 
 /**

@@ -76,6 +76,7 @@
 #include "index/lib.h"
 #include "key/lib.h"
 #include "display.h"
+#include "conversation.h"
 #include "private_data.h"
 
 /**
@@ -120,10 +121,36 @@ static int config_pager_index_lines(struct MuttWindow *win)
 }
 
 /**
+ * pager_recursor - Put the terminal's cursor on the Pager's - Implements MuttWindow::recursor() - @ingroup window_recursor
+ */
+static bool pager_recursor(struct MuttWindow *win)
+{
+  int row = 0, col = 0;
+  if (!pager_cursor_screen(win->wdata, &row, &col))
+    return false;
+  mutt_window_move(win, row, col);
+  mutt_curses_set_cursor(MUTT_CURSOR_VISIBLE);
+  return true;
+}
+
+/**
  * pager_recalc - Recalculate the Pager display - Implements MuttWindow::recalc() - @ingroup window_recalc
  */
 static int pager_recalc(struct MuttWindow *win)
 {
+  // Narrower or wider: the lines wrap differently, lay them out again
+  struct PagerPrivateData *priv = win->wdata;
+  if (priv && priv->pview && (win->state.cols > 0) && (win->state.cols != priv->flow_cols))
+  {
+    if (priv->flow_cols > 0)
+    {
+      if (priv->pview->conv)
+        conversation_pager_resized(priv);
+      else
+        pager_queue_redraw(priv, PAGER_REDRAW_FLOW);
+    }
+    priv->flow_cols = win->state.cols;
+  }
   win->actions |= WA_REPAINT;
   mutt_debug(LL_DEBUG5, "recalc done, request WA_REPAINT\n");
   return 0;
@@ -145,6 +172,9 @@ static int pager_repaint(struct MuttWindow *win)
   const bool repopulate = (priv->cur_line > priv->lines_used);
   if ((priv->redraw & PAGER_REDRAW_FLOW) || repopulate)
   {
+    // Where the cursor is, in the text: it stays there
+    const LOFF_T cursor_offset = ((priv->cursor_line > 0) && (priv->cursor_line < priv->lines_used)) ?
+                                     priv->lines[priv->cursor_line].offset : -1;
     priv->win_height = -1;
     for (int i = 0; i <= priv->top_line; i++)
       if (!priv->lines[i].cont_line)
@@ -172,6 +202,8 @@ static int pager_repaint(struct MuttWindow *win)
       priv->lines_used = 0;
       priv->top_line = 0;
     }
+    priv->cursor_pin = CURSOR_PIN_TOP;
+    priv->visual = 0;
 
     int i = -1;
     int j = -1;
@@ -190,6 +222,31 @@ static int pager_repaint(struct MuttWindow *win)
           priv->top_line = i;
         if (!priv->search_flag)
           break;
+      }
+    }
+
+    // Lay out down to the cursor's text, and put it back there, if it is on screen
+    if (cursor_offset > 0)
+    {
+      int k = MAX(priv->lines_used - 1, 0);
+      while ((k < priv->lines_used) && (priv->lines[k].offset <= cursor_offset) &&
+             (k - priv->top_line < priv->pview->win_pager->state.rows) &&
+             (display_line(priv->fp, &priv->bytes_read, &priv->lines, k + 1,
+                           &priv->lines_used, &priv->lines_max, flags, &priv->quote_list,
+                           &priv->q_level, &priv->force_redraw, &priv->search_re,
+                           priv->pview->win_pager, &priv->ansi_list) == 0))
+      {
+        k++;
+      }
+      for (int l = priv->top_line; l < priv->lines_used; l++)
+      {
+        if (priv->lines[l].offset > cursor_offset)
+          break;
+        if (!priv->lines[l].cont_line || (priv->lines[l].offset == cursor_offset))
+        {
+          priv->cursor_line = l;
+          priv->cursor_pin = CURSOR_PIN_NONE;
+        }
       }
     }
   }
@@ -219,12 +276,15 @@ static int pager_repaint(struct MuttWindow *win)
                          &priv->q_level, &priv->force_redraw, &priv->search_re,
                          priv->pview->win_pager, &priv->ansi_list) > 0)
         {
+          if (priv->win_height < PAGER_MAX_ROWS)
+            priv->row_lines[priv->win_height] = priv->cur_line;
           priv->win_height++;
         }
         priv->cur_line++;
         mutt_window_move(priv->pview->win_pager, priv->win_height, 0);
       }
     } while (priv->force_redraw);
+    priv->row_count = MIN(priv->win_height, PAGER_MAX_ROWS);
 
     /* Fill remaining rows with tilde characters (like vi) */
     const bool c_tilde = cs_subset_bool(NeoMutt->sub, "tilde");
@@ -238,6 +298,29 @@ static int pager_repaint(struct MuttWindow *win)
       mutt_window_move(priv->pview->win_pager, priv->win_height, 0);
     }
     mutt_curses_set_color_by_id(MT_COLOR_NORMAL);
+
+    pager_cursor_place(priv);
+    pager_cursor_draw(priv);
+  }
+
+  // Links in the message become clickable (OSC 8), except on the Linux console;
+  // gx finds them anyway
+  const bool c_hyperlinks = cs_subset_bool(NeoMutt->sub, "hyperlinks");
+  const bool emit = c_hyperlinks && !mutt_str_equal(mutt_str_getenv("TERM"), "linux");
+  {
+    const struct WindowState *ws = &priv->pview->win_pager->state;
+    const bool c_markers = cs_subset_bool(NeoMutt->sub, "markers");
+    bool wrapped[512] = { false };
+    // A row carries on the row above it: the same line, wrapped mid-word (and
+    // not the next one shown after hidden lines, see toggle-quoted)
+    for (int y = 1; (y < ws->rows) && (y < priv->row_count) && (y < (int) countof(wrapped)); y++)
+    {
+      const int l = priv->row_lines[y];
+      wrapped[y] = (l > 0) && (l < priv->lines_used) && (priv->row_lines[y - 1] == l - 1) &&
+                   priv->lines[l].cont_line && priv->lines[l].cont_word;
+    }
+    mutt_hyperlinks_area(ws->row_offset, ws->col_offset, ws->rows, ws->cols,
+                         c_markers ? 1 : 0, wrapped, emit);
   }
 
   priv->redraw = PAGER_REDRAW_NONE;
@@ -363,6 +446,13 @@ static int pager_index_observer(struct NotifyCallback *nc)
 
   struct IndexSharedData *shared = nc->event_data;
 
+  // A conversation shows all its messages: the email the list points at may change
+  if (priv->pview && priv->pview->conv && !(nc->event_subtype & NT_INDEX_MAILBOX))
+  {
+    win_pager->actions |= WA_RECALC;
+    return 0;
+  }
+
   if (nc->event_subtype & NT_INDEX_MAILBOX)
   {
     win_pager->actions |= WA_RECALC;
@@ -462,6 +552,7 @@ struct MuttWindow *pager_window_new(struct IndexSharedData *shared,
                                            MUTT_WIN_SIZE_UNLIMITED);
   win->wdata = priv;
   win->recalc = pager_recalc;
+  win->recursor = pager_recursor;
   win->repaint = pager_repaint;
 
   mutt_color_observer_add(pager_color_observer, win);

@@ -476,9 +476,9 @@ bool mutt_select_sort(bool reverse)
 
   switch (mw_multi_choice(reverse ?
                               /* L10N: The highlighted letters must match the "Sort" options */
-                              _("Rev-Sort (d)ate,(f)rm,(r)ecv,(s)ubj,t(o),(t)hread,(u)nsort,si(z)e,s(c)ore,s(p)am,(l)abel?") :
+                              _("Sort, the other way round, by  (d)ate  (f)rom  (r)eceived  (s)ubject  t(o)  (t)hreads  (u)nsorted  si(z)e  s(c)ore  s(p)am  (l)abel") :
                               /* L10N: The highlighted letters must match the "Rev-Sort" options */
-                              _("Sort (d)ate,(f)rm,(r)ecv,(s)ubj,t(o),(t)hread,(u)nsort,si(z)e,s(c)ore,s(p)am,(l)abel?"),
+                              _("Sort by  (d)ate  (f)rom  (r)eceived  (s)ubject  t(o)  (t)hreads  (u)nsorted  si(z)e  s(c)ore  s(p)am  (l)abel"),
                           /* L10N: These must match the highlighted letters from "Sort" and "Rev-Sort" */
                           _("dfrsotuzcpl")))
   {
@@ -535,6 +535,9 @@ bool mutt_select_sort(bool reverse)
 
   const unsigned char c_use_threads = cs_subset_enum(NeoMutt->sub, "use_threads");
   const enum EmailSortType c_sort = cs_subset_sort(NeoMutt->sub, "sort");
+  // Keep the direction the list has (newest first stays newest first); reverse flips it
+  if (c_sort & SORT_REVERSE)
+    reverse = !reverse;
   int rc = CSR_ERR_CODE;
   if ((sort != EMAIL_SORT_THREADS) || (c_use_threads == UT_UNSET))
   {

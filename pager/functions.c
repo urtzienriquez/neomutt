@@ -58,16 +58,34 @@
 static const char *Not_available_in_this_menu = N_("Not available in this menu");
 
 static int op_pager_search_next(struct PagerFunctionData *fdata, const struct KeyEvent *event);
+static int op_header_move(struct PagerFunctionData *fdata, const struct KeyEvent *event);
 
 // clang-format off
 /**
  * OpPager - Functions for the Pager Menu
  */
 static const struct MenuFuncOp OpPager[] = { /* map: pager */
+  { "cursor-bottom",                 OP_PAG_CURSOR_BOTTOM },
+  { "cursor-down",                   OP_PAG_CURSOR_DOWN },
+  { "cursor-left",                   OP_PAG_CURSOR_LEFT },
+  { "cursor-line-end",               OP_PAG_CURSOR_LINE_END },
+  { "cursor-line-start",             OP_PAG_CURSOR_LINE_START },
+  { "cursor-right",                  OP_PAG_CURSOR_RIGHT },
+  { "cursor-top",                    OP_PAG_CURSOR_TOP },
+  { "cursor-up",                     OP_PAG_CURSOR_UP },
+  { "cursor-word-end",               OP_PAG_CURSOR_WORD_END },
+  { "next-header",                   OP_PAG_NEXT_HEADER },
+  { "open-link",                     OP_PAG_OPEN_LINK },
+  { "previous-header",               OP_PAG_PREVIOUS_HEADER },
+  { "cursor-word-next",              OP_PAG_CURSOR_WORD_NEXT },
+  { "cursor-word-previous",          OP_PAG_CURSOR_WORD_PREVIOUS },
   { "skip-headers",                  OP_PAG_SKIP_HEADERS },
   { "skip-quoted-text",              OP_PAG_SKIP_QUOTED_TEXT },
   { "toggle-quoted-text",            OP_PAG_TOGGLE_QUOTED_TEXT },
   { "toggle-search-highlighting",    OP_PAG_TOGGLE_SEARCH_HIGHLIGHTING },
+  { "visual-select",                 OP_PAG_VISUAL_SELECT },
+  { "visual-select-line",            OP_PAG_VISUAL_SELECT_LINE },
+  { "yank",                          OP_PAG_YANK },
 
   // Deprecated
   { "bottom",                        OP_GSL_SELECT_LAST_ENTRY,          MFF_DEPRECATED },
@@ -86,21 +104,44 @@ static const struct MenuFuncOp OpPager[] = { /* map: pager */
  * PagerDefaultBindings - Key bindings for the Pager Menu
  */
 static const struct MenuOpSeq PagerDefaultBindings[] = { /* map: pager */
-  { OP_GDL_EXIT,                            "q" },
-  { OP_GDL_QUIT,                            "Q" },
-  { OP_GSC_SCROLL_LINE_DOWN,                "<keypadenter>" },
+  { OP_GDL_EXIT,                            "-" },            // back to the list
+  { OP_PAG_CURSOR_DOWN,                     "<keypadenter>" },
   { OP_GSC_SCROLL_LINE_DOWN,                "\n" },            // <Enter>
   { OP_GSC_SCROLL_LINE_DOWN,                "\r" },            // <Return>
   { OP_GSC_SCROLL_LINE_UP,                  "<backspace>" },
   { OP_GSC_SCROLL_PAGE_DOWN,                " " },             // <Space>
-  { OP_GSC_SCROLL_PAGE_UP,                  "-" },
-  { OP_GSL_SELECT_FIRST_ENTRY,              "^" },
-  { OP_IND_SELECT_NEXT_UNDELETED_ENTRY,     "<right>" },
-  { OP_IND_SELECT_PREVIOUS_UNDELETED_ENTRY, "<left>" },
-  { OP_PAG_SKIP_HEADERS,                    "H" },
+  { OP_IND_DISPLAY_MESSAGE_HEADERS,         "H" },
+  { OP_IND_SELECT_NEXT_IN_THREAD,           "J" },
+  { OP_PAG_NEXT_HEADER,                     "]]" },
+  { OP_IND_SELECT_PREVIOUS_IN_THREAD,       "K" },
+  { OP_PAG_PREVIOUS_HEADER,                 "[[" },
+  { OP_IND_VIEW_ATTACHMENTS,                "a" },
   { OP_PAG_SKIP_QUOTED_TEXT,                "S" },
   { OP_PAG_TOGGLE_QUOTED_TEXT,              "T" },
   { OP_PAG_TOGGLE_SEARCH_HIGHLIGHTING,      "\\" },            // <Backslash>
+  // A Vim-like cursor, see $pager_cursor
+  { OP_PAG_CURSOR_DOWN,                     "j" },
+  { OP_PAG_CURSOR_DOWN,                     "\n" },           // <Enter>, as in Vim
+  { OP_PAG_CURSOR_DOWN,                     "\r" },           // <Return>
+  { OP_PAG_CURSOR_DOWN,                     "<down>" },
+  { OP_PAG_CURSOR_UP,                       "k" },
+  { OP_PAG_CURSOR_UP,                       "<up>" },
+  { OP_PAG_CURSOR_LEFT,                     "h" },
+  { OP_PAG_CURSOR_LEFT,                     "<left>" },
+  { OP_PAG_CURSOR_RIGHT,                    "l" },
+  { OP_PAG_CURSOR_RIGHT,                    "<right>" },
+  { OP_PAG_CURSOR_WORD_NEXT,                "w" },
+  { OP_PAG_CURSOR_WORD_PREVIOUS,            "b" },
+  { OP_PAG_CURSOR_WORD_END,                 "e" },
+  { OP_PAG_CURSOR_LINE_START,               "0" },
+  { OP_PAG_CURSOR_LINE_START,               "^" },
+  { OP_PAG_CURSOR_LINE_END,                 "$" },
+  { OP_PAG_CURSOR_TOP,                      "gg" },
+  { OP_PAG_CURSOR_BOTTOM,                   "G" },
+  { OP_PAG_VISUAL_SELECT,                   "v" },
+  { OP_PAG_VISUAL_SELECT_LINE,              "V" },
+  { OP_PAG_YANK,                            "y" },
+  { OP_PAG_OPEN_LINK,                       "gx" },
   { 0, NULL },
 };
 // clang-format on
@@ -154,7 +195,7 @@ static inline bool assert_pager_mode(bool test)
  * @param hiding true if lines have been hidden
  * @retval num New current line number
  */
-static int up_n_lines(int nlines, struct Line *info, int cur, bool hiding)
+int up_n_lines(int nlines, struct Line *info, int cur, bool hiding)
 {
   while ((cur > 0) && (nlines > 0))
   {
@@ -175,7 +216,7 @@ static int up_n_lines(int nlines, struct Line *info, int cur, bool hiding)
  * @param hiding true if lines have been hidden
  * @retval num New current line number
  */
-static int down_n_lines(int nlines, struct Line *info, int cur, int max, bool hiding)
+int down_n_lines(int nlines, struct Line *info, int cur, int max, bool hiding)
 {
   while ((cur < max) && (nlines > 0))
   {
@@ -263,6 +304,9 @@ static int op_select_last_entry(struct PagerFunctionData *fdata, const struct Ke
 static int op_scroll_half_down(struct PagerFunctionData *fdata, const struct KeyEvent *event)
 {
   struct PagerPrivateData *priv = fdata->priv;
+  // With the cursor: it moves, and the text with it (as in Vim)
+  if (pager_cursor_scroll(priv, MIN(MAX(event->count, 1), 10000) * (priv->pview->win_pager->state.rows / 2), true))
+    return FR_SUCCESS;
   const bool c_pager_stop = cs_subset_bool(fdata->n->sub, "pager_stop");
   if (priv->lines[priv->cur_line].offset < (priv->st.st_size - 1))
   {
@@ -302,6 +346,9 @@ static int op_scroll_half_down(struct PagerFunctionData *fdata, const struct Key
 static int op_scroll_half_up(struct PagerFunctionData *fdata, const struct KeyEvent *event)
 {
   struct PagerPrivateData *priv = fdata->priv;
+  // With the cursor: it moves, and the text with it (as in Vim)
+  if (pager_cursor_scroll(priv, MIN(MAX(event->count, 1), 10000) * (priv->pview->win_pager->state.rows / 2), false))
+    return FR_SUCCESS;
   const int old_top_line = priv->top_line;
   if (priv->top_line)
   {
@@ -366,6 +413,9 @@ static int op_scroll_line_down(struct PagerFunctionData *fdata, const struct Key
 static int op_scroll_page_down(struct PagerFunctionData *fdata, const struct KeyEvent *event)
 {
   struct PagerPrivateData *priv = fdata->priv;
+  // With the cursor: it moves, and the text with it (as in Vim)
+  if (pager_cursor_scroll(priv, MIN(MAX(event->count, 1), 10000) * MAX(priv->pview->win_pager->state.rows - cs_subset_number(fdata->n->sub, "pager_context"), 1), true))
+    return FR_SUCCESS;
   const bool c_pager_stop = cs_subset_bool(fdata->n->sub, "pager_stop");
   if (priv->lines[priv->cur_line].offset < (priv->st.st_size - 1))
   {
@@ -426,6 +476,9 @@ static int op_scroll_line_up(struct PagerFunctionData *fdata, const struct KeyEv
 static int op_scroll_page_up(struct PagerFunctionData *fdata, const struct KeyEvent *event)
 {
   struct PagerPrivateData *priv = fdata->priv;
+  // With the cursor: it moves, and the text with it (as in Vim)
+  if (pager_cursor_scroll(priv, MIN(MAX(event->count, 1), 10000) * MAX(priv->pview->win_pager->state.rows - cs_subset_number(fdata->n->sub, "pager_context"), 1), false))
+    return FR_SUCCESS;
   if (priv->top_line == 0)
   {
     if (event->count == 0)
@@ -585,6 +638,7 @@ static int op_pager_search(struct PagerFunctionData *fdata, const struct KeyEven
         priv->searchctx = c_search_context;
       else
         priv->searchctx = 0;
+      pager_cursor_to_match(priv);
       if (priv->top_line - priv->searchctx > 0)
         priv->top_line -= priv->searchctx;
       rc = FR_SUCCESS;
@@ -694,6 +748,7 @@ static int op_pager_search_next(struct PagerFunctionData *fdata, const struct Ke
     {
       priv->search_flag = MUTT_SEARCH;
       /* give some context for search results */
+      pager_cursor_to_match(priv);
       if (priv->top_line - priv->searchctx > 0)
         priv->top_line -= priv->searchctx;
     }
@@ -1023,6 +1078,23 @@ static int op_ignore(struct PagerFunctionData *fdata, const struct KeyEvent *eve
 static const struct PagerFunction PagerFunctions[] = {
   // clang-format off
   // Pager
+  { OP_PAG_CURSOR_BOTTOM,              op_cursor_bottom },
+  { OP_PAG_NEXT_HEADER,                op_header_move },
+  { OP_PAG_PREVIOUS_HEADER,            op_header_move },
+  { OP_PAG_CURSOR_DOWN,                op_cursor_down },
+  { OP_PAG_CURSOR_LEFT,                op_cursor_left },
+  { OP_PAG_CURSOR_LINE_END,            op_cursor_line_end },
+  { OP_PAG_CURSOR_LINE_START,          op_cursor_line_start },
+  { OP_PAG_CURSOR_RIGHT,               op_cursor_right },
+  { OP_PAG_CURSOR_TOP,                 op_cursor_top },
+  { OP_PAG_CURSOR_UP,                  op_cursor_up },
+  { OP_PAG_CURSOR_WORD_END,            op_cursor_word_end },
+  { OP_PAG_CURSOR_WORD_NEXT,           op_cursor_word_next },
+  { OP_PAG_CURSOR_WORD_PREVIOUS,       op_cursor_word_previous },
+  { OP_PAG_VISUAL_SELECT,              op_visual_select },
+  { OP_PAG_VISUAL_SELECT_LINE,         op_visual_select },
+  { OP_PAG_YANK,                       op_yank },
+  { OP_PAG_OPEN_LINK,                  op_open_link },
   { OP_PAG_SKIP_HEADERS,               op_skip_headers },
   { OP_PAG_SKIP_QUOTED_TEXT,           op_skip_quoted_text },
   { OP_PAG_TOGGLE_QUOTED_TEXT,         op_toggle_quoted_text },
@@ -1138,4 +1210,14 @@ struct MenuDefinition *pager_get_menu_definition(void)
   ASSERT(mod_data);
 
   return mod_data->md_pager;
+}
+
+/**
+ * op_header_move - Go to the next/previous message (]] [[) - Implements ::pager_function_t - @ingroup pager_function_api
+ *
+ * A conversation does this itself; elsewhere there's one message.
+ */
+static int op_header_move(struct PagerFunctionData *fdata, const struct KeyEvent *event)
+{
+  return FR_NO_ACTION;
 }

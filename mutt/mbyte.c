@@ -407,7 +407,53 @@ bool mutt_mb_is_display_corrupting_utf8(wchar_t wc)
   if (wc == (wchar_t) 0x061c)
     return true;
 
+  /* Invisible: a name or a file name can hide in them, or look blank:
+   * zero width space, line and paragraph separators, word joiner and invisible
+   * operators, mongolian vowel separator, hangul fillers */
+  if ((wc == (wchar_t) 0x200b) || (wc == (wchar_t) 0x2028) || (wc == (wchar_t) 0x2029) ||
+      ((wc >= (wchar_t) 0x2060) && (wc <= (wchar_t) 0x2064)) || (wc == (wchar_t) 0x180e) ||
+      (wc == (wchar_t) 0x3164) || (wc == (wchar_t) 0xffa0))
+  {
+    return true;
+  }
+
   return false;
+}
+
+/**
+ * mutt_mb_filter_corrupting - Remove the characters that would change how text is shown
+ * @param s String, changed in place
+ *
+ * Direction overrides and invisible characters (see
+ * mutt_mb_is_display_corrupting_utf8()): "invoice\u202Efdp.exe" shows as
+ * "invoiceexe.pdf".  Only these: the rest stays as it is.
+ */
+void mutt_mb_filter_corrupting(char *s)
+{
+  if (!s || !CharsetIsUtf8)
+    return;
+  char *out = s;
+  const char *p = s;
+  const char *end = s + strlen(s);
+  mbstate_t mbs = { 0 };
+  while (p < end)
+  {
+    wchar_t wc = 0;
+    size_t k = mbrtowc(&wc, p, end - p, &mbs);
+    if ((k == ICONV_ILLEGAL_SEQ) || (k == ICONV_BUF_TOO_SMALL) || (k == 0))
+    {
+      memset(&mbs, 0, sizeof(mbs));
+      *out++ = *p++; // not UTF-8: as it is
+      continue;
+    }
+    if (!mutt_mb_is_display_corrupting_utf8(wc))
+    {
+      memmove(out, p, k);
+      out += k;
+    }
+    p += k;
+  }
+  *out = '\0';
 }
 
 /**

@@ -125,7 +125,7 @@ static const struct MenuOpSeq AttachDefaultBindings[] = { /* map: attach */
   { OP_INM_BOUNCE_MESSAGE,                 "b" },
   { OP_INM_EXTRACT_KEYS,                   "\013" },           // <Ctrl-K>
   { OP_INM_FORWARD_MESSAGE,                "f" },
-  { OP_INM_REPLY_TO_ALL,                   "g" },
+  { OP_INM_REPLY_TO_ALL,                   "R" },
   { OP_INM_REPLY_TO_LIST,                  "L" },
   { OP_INM_REPLY_TO_SENDER,                "r" },
   { OP_INM_RESEND_MESSAGE,                 "\033e" },          // <Alt-e>
@@ -845,8 +845,13 @@ static const struct AttachFunction AttachFunctions[] = {
  */
 int attach_function_dispatcher(struct MuttWindow *win, const struct KeyEvent *event)
 {
-  // The Dispatcher may be called on any Window in the Dialog
-  struct MuttWindow *dlg = dialog_find(win);
+  // The Dispatcher may be called on any Window in the Dialog, or in the
+  // attachments pane, which is inside another Dialog
+  struct MuttWindow *dlg = window_find_parent(win, WT_DLG_ATTACH);
+  if (!dlg && win && (win->type == WT_DLG_ATTACH))
+    dlg = win;
+  if (!dlg)
+    dlg = dialog_find(win);
   if (!event || !dlg || !dlg->wdata)
   {
     dispatcher_flush_on_error(FR_ERROR);

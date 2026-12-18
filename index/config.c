@@ -92,6 +92,12 @@ struct ConfigDef IndexVars[] = {
   { "change_folder_next", DT_BOOL, false, 0, NULL,
     "Suggest the next folder, rather than the first when using '<change-folder>'"
   },
+  { "conversation_attach_char", DT_STRING, IP "\342\226\252", 0, NULL, // Black Small Square, U+25AA
+    "In a conversation, the mark before each attached file"
+  },
+  { "conversation_mailbox", DT_STRING|D_STRING_MAILBOX, 0, 0, NULL,
+    "Mailbox holding all mail (sent too), searched by <conversation>"
+  },
   { "collapse_all", DT_BOOL, false, 0, NULL,
     "Collapse all threads when entering a folder"
   },
@@ -131,6 +137,10 @@ struct ConfigDef IndexVars[] = {
   },
   { "ts_enabled", DT_BOOL, false, 0, NULL,
     "Allow NeoMutt to set the terminal status line and icon"
+  },
+  // L10N: $program_status_format default format
+  { "program_status_format", DT_EXPANDO|D_L10N_STRING, IP N_("%D · %<u?%u unread&no unread>"), IP StatusFormatDefNoPadding, NULL,
+    "Status reported to terminals that show it (OSC 7501), such as rextty. Empty to report none"
   },
   // L10N: $ts_icon_format default format
   { "ts_icon_format", DT_EXPANDO|D_L10N_STRING, IP N_("M%<n?AIL&ail>"), IP StatusFormatDefNoPadding, NULL,

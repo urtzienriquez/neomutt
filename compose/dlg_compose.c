@@ -341,9 +341,9 @@ static struct MuttWindow *compose_dlg_init(struct ConfigSubset *sub,
   struct MuttWindow *win_attach = attach_new(dlg, shared);
   struct MuttWindow *win_cbar = cbar_new(shared);
   struct MuttWindow *win_abar = sbar_new();
-  sbar_set_title(win_abar, _("-- Attachments"));
+  sbar_set_title(win_abar, _("  Attachments"));
   struct MuttWindow *win_preview_bar = sbar_new();
-  sbar_set_title(win_preview_bar, _("-- Preview"));
+  sbar_set_title(win_preview_bar, _("  Preview"));
   struct MuttWindow *win_preview = preview_window_new(e, win_preview_bar);
 
   const bool c_preview_above_attachments = cs_subset_bool(shared->sub, "compose_preview_above_attachments");

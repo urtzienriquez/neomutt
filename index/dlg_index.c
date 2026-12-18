@@ -1344,6 +1344,15 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
 
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
 
+    // Ctrl-w h: into the sidebar; what's chosen there is done here
+    if (op == OP_GGL_WINDOW_LEFT)
+    {
+      const int sb_op = sb_focus(window_find_child(dlg, WT_SIDEBAR));
+      if (sb_op != OP_NULL)
+        mutt_push_macro_event(0, sb_op);
+      continue;
+    }
+
     /* special handling for the priv->tag-prefix function */
     const bool c_auto_tag = cs_subset_bool(shared->sub, "auto_tag");
     if ((op == OP_GTG_APPLY_TO_TAGGED) || (op == OP_GTG_APPLY_TO_TAGGED_BEGIN))

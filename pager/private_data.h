@@ -31,12 +31,16 @@
 #include <sys/stat.h>
 #include "lib.h"
 #include "color/lib.h"
+#include "cursor.h"
 
 struct MuttWindow;
 
 /**
  * struct PagerPrivateData - Private state data for the Pager
  */
+/// Most rows of the Pager the cursor knows about
+#define PAGER_MAX_ROWS 512
+
 struct PagerPrivateData
 {
   struct PagerView *pview;     ///< Object to view in the pager
@@ -52,6 +56,7 @@ struct PagerPrivateData
 
   int old_top_line;            ///< Old top line, used for repainting
   int win_height;              ///< Number of lines in the Window
+  int flow_cols;               ///< The width the lines were laid out for
   int top_line;                ///< First visible line on screen
   int has_types;               ///< Set to MUTT_TYPES for PAGER_MODE_EMAIL or MUTT_SHOWCOLOR
 
@@ -77,6 +82,19 @@ struct PagerPrivateData
   uint64_t delay_read_timestamp; ///< Time that email was first shown
   bool pager_redraw;             ///< Force a complete redraw
   enum PagerLoopMode loop;       ///< What the Event Loop should do next, e.g. #PAGER_LOOP_CONTINUE
+
+  // The cursor, see cursor.c
+  int cursor_line;               ///< Line the cursor is on (index into lines)
+  int cursor_col;                ///< Screen column of the cursor in the Pager
+  int cursor_want_col;           ///< Column the cursor goes back to on j/k (Vim's curswant)
+  enum CursorPin cursor_pin;     ///< Where the cursor goes after the next repaint
+  int cursor_pin_row;            ///< ...the row of the screen, for CURSOR_PIN_ROW
+  enum CursorColumn cursor_col_mode; ///< Which column it takes there
+  char visual;                   ///< Visual selection: 0 none, 'v' text, 'V' rows
+  int visual_line;               ///< Line where the selection started
+  int visual_col;                ///< Column where the selection started
+  int row_lines[PAGER_MAX_ROWS]; ///< Line shown on each row of the screen
+  int row_count;                 ///< Rows with a line on them
 };
 
 void                     pager_private_data_free(struct MuttWindow *win, void **ptr);

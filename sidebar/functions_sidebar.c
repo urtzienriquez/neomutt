@@ -44,6 +44,8 @@
 #include "menu/lib.h"
 #include "functions_fuzzy.h"
 #include "module_data.h"
+#include "gui/functions.h"
+#include "gui/keyhelp.h"
 
 // clang-format off
 /**
@@ -911,6 +913,108 @@ static const struct SidebarFunction SidebarFunctions[] = {
   { 0, NULL },
   // clang-format on
 };
+
+/**
+ * sb_focus - Move around the Sidebar with the usual keys, as in a Vim window
+ * @param win Sidebar Window
+ * @retval op What to do, e.g. #OP_SID_ACTIVATE_ENTRY to open the mailbox; #OP_NULL nothing
+ *
+ * `Ctrl-w h` comes here: `j` `k` `gg` `G` `^d` `^u` move the arrow, `Enter` or `l`
+ * opens the mailbox, `Ctrl-w l`, `-` or `Esc` go back, the arrow to the open one.
+ */
+int sb_focus(struct MuttWindow *win)
+{
+  if (!win || !win->wdata || !mutt_window_is_visible(win))
+  {
+    mutt_message(_("The sidebar is hidden: B shows it"));
+    return OP_NULL;
+  }
+
+  struct SidebarWindowData *wdata = win->wdata;
+  const struct MenuDefinition *md = generic_get_menu_definition();
+  struct MuttWindow *old_focus = window_set_focus(win);
+  const char *old_screen = keyhelp_set_screen("sidebar");
+  int result = OP_NULL;
+
+  while (true)
+  {
+    win->actions |= WA_RECALC;
+    window_redraw(NULL);
+
+    struct KeyEvent event = km_dokey(md, GETCH_NONE);
+    int op = event.op;
+    if ((op == OP_TIMEOUT) || (op == OP_REPAINT))
+      continue;
+
+    switch (op)
+    {
+      case OP_GSL_SELECT_NEXT_ENTRY:
+        op = OP_SID_SELECT_NEXT_ENTRY;
+        break;
+      case OP_GSL_SELECT_PREVIOUS_ENTRY:
+        op = OP_SID_SELECT_PREVIOUS_ENTRY;
+        break;
+      case OP_GSL_SELECT_FIRST_ENTRY:
+        op = OP_SID_SELECT_FIRST_ENTRY;
+        break;
+      case OP_GSL_SELECT_LAST_ENTRY:
+        op = OP_SID_SELECT_LAST_ENTRY;
+        break;
+      case OP_GSC_SCROLL_HALF_DOWN:
+      case OP_GSC_SCROLL_PAGE_DOWN:
+        op = OP_SID_SCROLL_PAGE_DOWN;
+        break;
+      case OP_GSC_SCROLL_HALF_UP:
+      case OP_GSC_SCROLL_PAGE_UP:
+        op = OP_SID_SCROLL_PAGE_UP;
+        break;
+      case OP_GSL_ACTIVATE_ENTRY:
+        result = OP_SID_ACTIVATE_ENTRY;
+        break;
+      case OP_GGL_WINDOW_RIGHT:
+      case OP_GDL_QUIT:
+      case OP_GDL_EXIT:
+      case OP_ABORT:
+        result = OP_GGL_WINDOW_RIGHT; // back where we were
+        break;
+      case OP_GGL_WINDOW_LEFT:
+      case OP_GGL_WINDOW_UP:
+      case OP_GGL_WINDOW_DOWN:
+        continue; // nothing that way
+      default:
+        if ((op == OP_NULL) && (event.ch == 'l'))
+        {
+          result = OP_SID_ACTIVATE_ENTRY;
+          break;
+        }
+        if (op == OP_NULL)
+        {
+          km_error_key(md);
+          continue;
+        }
+        // Anything else: as from the screen behind, e.g. :q
+        result = op;
+        break;
+    }
+    if (result != OP_NULL)
+      break;
+
+    struct KeyEvent sb_event = { 0, op, event.count };
+    sb_function_dispatcher(win, &sb_event);
+  }
+
+  // Leaving without opening: the arrow back on the open mailbox
+  if (result != OP_SID_ACTIVATE_ENTRY)
+  {
+    wdata->hil_index = wdata->opn_index;
+    if (result == OP_GGL_WINDOW_RIGHT)
+      result = OP_NULL;
+  }
+  win->actions |= WA_RECALC | WA_REPAINT;
+  keyhelp_set_screen(old_screen);
+  window_set_focus(old_focus);
+  return result;
+}
 
 /**
  * sb_function_dispatcher - Perform a Sidebar function - Implements ::function_dispatcher_t - @ingroup dispatcher_api

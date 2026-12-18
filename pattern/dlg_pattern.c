@@ -335,7 +335,12 @@ bool dlg_pattern(struct Buffer *buf)
     event = km_dokey(md_generic, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op < 0)
+    if (op == OP_ABORT) // Esc: close, as '-'
+    {
+      op = OP_GDL_EXIT;
+      event.op = op;
+    }
+    else if (op < 0)
       continue;
     if (op == OP_NULL)
     {

@@ -1,5 +1,104 @@
 # This is the NeoMutt Project
 
+## This fork (branch `modern-ui`)
+
+NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reader.
+
+- **Defaults** (`default_rc.c`, read before any config file): the terminal's own colours
+  only (light and dark themes both work; unread mail bold yellow), threads collapsed
+  and newest first (a collapsed thread shows its latest date, and closes again when you
+  leave the message), a sidebar with unread counts and an arrow (`$sidebar_indicator_char`, "▶") on the open folder (bold), the status bar on top, a short header
+  list, and Esc cancels at once (25 ms unless `$ESCDELAY` is set).
+- **Keys**, as Vim's and webmail's: `Enter` or `o` reads the conversation, `-` goes
+  back (up: from a message to the list, from the list to the folders), `:q` quits (`:q!`
+  without saving; `q` does nothing), `j` `k` `gg` `G` `^d` `^u` `^f` `^b` (as in Vim: the
+  highlighted line moves, and the list with it, so it keeps its row; in the reader, the
+  cursor), `/` `?` `n` `N`,
+  `s`/`S` sort (keeping/flipping the direction), `L` filter, `x` select (`*a` `*n` `*r` `*u`),
+  `r` `R` `f` `m` reply, all, forward, new, `d` delete (again: undelete; `u` too), `M` move, `C` copy, `F`
+  star, `I`/`U` read/unread, `a` attachments, `za` a thread, `zM` `zR` close or open all (as in Vim), `]]` `[[` next/previous thread (in a conversation: the cursor to the next/previous message, nothing opens or folds), `zt`/`zf` threads
+  or a flat list, `E` edit a draft. No key is both a key and the start of others (the
+  old `z`, `Z`, `*` and the attachments' `g` were), so nothing waits. A key bound to
+  `noop` does nothing, quietly. `q` closes what opens over the screen (help, attachments,
+  the folders, contacts...), but not the list, a message or one being written. `g?` shows
+  the help: every key here, grouped.
+- **Cursor in the reader** (`pager/cursor.c`, `$pager_cursor`): `hjkl`, `w` `b` `e`,
+  `0` `$`, `gg` `G`, counts (`5j`); `v` and `V` select, `y` copies the selection (or the
+  line) to the clipboard through the terminal (OSC 52). A search puts it on the match;
+  `Esc` clears the selection, then the search's highlighting. The cursor is the terminal's own.
+- **`%{thread-authors}`**: on a collapsed thread, everyone who wrote in it
+  ("Ana, John, me"); elsewhere the sender.
+- **Conversations** (`pager/conversation.c`): `Enter` or `o` shows the whole
+  conversation on one page, as webmail does, my replies included: oldest first, what's
+  read folded to one line, the rest and the latest open; the cursor on the message it
+  opens on, the folded ones above in sight. Each message starts with who wrote it (name
+  and address), when, and to whom (To, Cc, with addresses; long lists end in "+N more"),
+  in the header colours. What a reply quotes at its end (the earlier messages: "On ...
+  wrote:" and `>` lines, or "Original Message") folds to one line. `J`/`K` go to the
+  next/previous message, opening it and folding the others; `Enter` on a header opens or
+  folds the message, on the quoted line shows or hides it (in the text it moves down);
+  NeoMutt's `[-- Attachment ... --]` lines go: each attached file is one line, "▪ report.pdf ·
+  application/pdf · 100K" (`$conversation_attach_char`); Enter on it
+  opens it (signatures and errors stay as they are). `H`
+  shows all headers, `a` the attachments; `r` `R` `f` `d` `F`... work on the message
+  under the cursor. `-` goes back to the list, which never moved. My replies come from
+  `$conversation_mailbox` (e.g. Proton Bridge's "All Mail"; else `$record`), opened
+  read-only on a connection of its own, once, and only when a thread shows signs of
+  messages elsewhere.
+- **"Purge N deleted messages?" "No" keeps them**: the marks go (on an IMAP server too),
+  instead of staying for next time. In a conversation, `d` `u` `F` show at once on the
+  message's line ("(deleted)", "★").
+- **`Ctrl-S` doesn't freeze the screen**: the terminal's flow control (`Ctrl-S` stops its
+  output until `Ctrl-Q`) is off while NeoMutt runs, as in Vim.
+- **The cursor stays put** (`$resolve` is off): starring, deleting, selecting or marking
+  a message doesn't move to another one; only `j` `k`... move it.
+- **`Esc` closes** any list that opens over the screen (contacts from Tab, attachments,
+  folders, drafts...), as `-` does; leaving its prompt as it was.
+- **Panels, as Vim's windows**: `Ctrl-w h` goes into the sidebar (`j` `k` `gg` `G` move
+  the arrow, `Enter` or `l` opens the folder, `Ctrl-w l`, `-` or `Esc` go back); in a
+  conversation, `a` opens the message's attachments in a pane below it, the message
+  still in sight: `l`/`Enter` opens one, `s` saves, `Ctrl-w k` goes back up (the pane
+  stays; `Ctrl-w j` returns to it), `-` closes it.
+- **Viewers in the background** (`$attach_view_background`): a mailcap viewer with a
+  window of its own (no `needsterminal`; zathura, feh, imv...) starts and NeoMutt carries
+  on; its temporary file goes when it closes. Terminal viewers wait, as before.
+- **New mail stands out**: an unread message is bold yellow, and so is a collapsed
+  thread with unread replies in it.
+- **One look everywhere**: every title bar is plain words in the same layout
+  ("Inbox  2 unread  24 total", "New message  0.1K", "Mailboxes  1 with new mail"); the
+  list's status column shows only a status (`$to_chars` is empty: no T/C/F letters); the
+  folder list is in the sidebar's order, with the same "2 · 24"; attachments are named by
+  what they are ("Message text", "Message with pictures", "report.pdf"), with type and
+  size; every screen's hints end in `- back` (or `- cancel`) and `g? all keys`, the help
+  page's and an attachment's included.
+- **Nothing about your mail is written to the disk**: decoded mail, attachments you
+  open and drafts being written (`$tmp_dir`, `$tmp_draft_dir`, when there's no `$TMPDIR`),
+  the messages you've opened (`$message_cache_dir`, so opening them again doesn't ask the
+  server) and the headers of the list (`$header_cache`: senders, subjects, dates) all go
+  to `$XDG_RUNTIME_DIR/neomutt`: in memory, only yours, gone at logout. The messages are
+  kept only while NeoMutt runs (each run its own, removed at exit). The first start after
+  logging in fetches the headers again.
+- **Privacy**: no core dumps, and other programs can't read NeoMutt's memory
+  (`PR_SET_DUMPABLE`); a name without a domain isn't completed with `$hostname`
+  (`$use_domain` off); the Date of what you send is in UTC (`$local_date_header` off).
+- **Discoverable keys** (`gui/keyhelp.c`): while the message line is empty, it shows
+  the main keys of the screen, as bound (`$key_hints`); after a prefix key (`g`, `z`,
+  `*`) and a short pause, a small panel lists what can follow (`$which_key`, the pause
+  is `$key_timeout_partial`); `g?` has them all.
+- **Clickable links** (`$hyperlinks`): URLs in a message are sent as OSC 8 links, so
+  the terminal can open them (rextty's `gx`, ctrl+click). In the reader, `gx` opens the
+  link under the cursor (`<open-link>`): the same links, so what's shown is what opens. A
+  web link goes to the browser through `xdg-open`, as its only argument, without a shell
+  (and with `$ ( ) ! * '` percent-encoded, should anything after it use one); a `mailto:`
+  starts a new message here. Links aren't links when their host is hidden behind a user
+  name (`https://bank.example@evil.example`) or when they run into non-ASCII text.
+- **Program status** (`$program_status_format`): in a Rex terminal (rextty), NeoMutt
+  reports "Inbox · 3 unread" with OSC 7501. It never asks for attention.
+
+Build: `./configure --gnutls --pcre2 --lmdb --zstd --disable-doc --disable-nls
+--prefix=$HOME/.local && make`.
+
+
 [![Stars](https://img.shields.io/github/stars/neomutt/neomutt.svg?style=social&label=Stars)](https://github.com/neomutt/neomutt "Give us a Star")
 [![Twitter](https://img.shields.io/twitter/follow/NeoMutt_Org.svg?style=social&label=Follow)](https://twitter.com/NeoMutt_Org "Follow us on Twitter")
 [![Contributors](https://img.shields.io/badge/Contributors-297-orange.svg)](https://github.com/neomutt/neomutt/blob/main/AUTHORS.md "All of NeoMutt's Contributors")

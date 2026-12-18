@@ -169,6 +169,8 @@ struct PagerData
 /**
  * struct PagerView - Paged view into some data
  */
+struct Conversation;
+
 struct PagerView
 {
   struct PagerData *pdata; ///< Data that pager displays. NOTNULL
@@ -179,6 +181,7 @@ struct PagerView
   struct MuttWindow *win_index; ///< Index Window
   struct MuttWindow *win_pbar;  ///< Pager Bar Window
   struct MuttWindow *win_pager; ///< Pager Window
+  struct Conversation *conv;    ///< A whole conversation, see conversation.c
 };
 
 // Observers of #NT_PAGER will be passed a #PagerPrivateData.

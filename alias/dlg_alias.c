@@ -279,7 +279,7 @@ static bool dlg_alias(struct AliasMenuData *mdata)
     return false;
   }
 
-  mdata->title = mutt_str_dup(_("Aliases"));
+  mdata->title = mutt_str_dup(_("Contacts"));
 
   struct SimpleDialogWindows sdw = alias_dialog_new(mdata);
   struct Menu *menu = sdw.menu;
@@ -308,7 +308,12 @@ static bool dlg_alias(struct AliasMenuData *mdata)
     event = km_dokey(mod_data->menu_alias, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op < 0)
+    if (op == OP_ABORT) // Esc: close, as '-'
+    {
+      op = OP_GDL_EXIT;
+      event.op = op;
+    }
+    else if (op < 0)
       continue;
     if (op == OP_NULL)
     {

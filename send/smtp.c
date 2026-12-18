@@ -999,6 +999,31 @@ bool smtp_auth_is_valid(const char *authenticator)
 }
 
 /**
+ * smtp_offers - Does the server offer this way of logging in? ("AUTH PLAIN LOGIN")
+ * @param adata  SMTP Account data
+ * @param method Method, e.g. "plain"
+ * @retval true It's offered, or we don't know what is
+ */
+static bool smtp_offers(const struct SmtpAccountData *adata, const char *method)
+{
+  if (!adata->auth_mechs)
+    return true;
+  const size_t len = mutt_str_len(method);
+  for (const char *s = adata->auth_mechs; s && *s;)
+  {
+    while (*s == ' ')
+      s++;
+    const size_t wlen = strcspn(s, " \r\n");
+    if ((wlen == len) && mutt_istrn_equal(s, method, len))
+      return true;
+    s += wlen;
+    if ((*s == '\r') || (*s == '\n'))
+      break;
+  }
+  return false;
+}
+
+/**
  * smtp_authenticate - Authenticate to an SMTP server
  * @param adata SMTP Account data
  * @retval  0 Success
@@ -1046,6 +1071,16 @@ static int smtp_authenticate(struct SmtpAccountData *adata)
     for (size_t i = 0; i < countof(SmtpAuthenticators); i++)
     {
       const struct SmtpAuth *auth = &SmtpAuthenticators[i];
+      if (auth->method && !smtp_offers(adata, auth->method))
+        continue; // the server doesn't do it: no need to try, or to complain
+      if (auth->method && (mutt_istr_equal(auth->method, "oauthbearer") ||
+                           mutt_istr_equal(auth->method, "xoauth2")))
+      {
+        // A token login only if there's a command to get the token
+        const char *const c_cmd = cs_subset_string(NeoMutt->sub, "smtp_oauth_refresh_command");
+        if (!c_cmd)
+          continue;
+      }
       mutt_debug(LL_DEBUG2, "Trying method %s\n", auth->method ? auth->method : "<variable>");
       r = auth->authenticate(adata, auth->method);
       if (r == SMTP_AUTH_SUCCESS)

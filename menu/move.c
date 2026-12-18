@@ -521,6 +521,42 @@ MenuRedrawFlags menu_current_bottom(struct Menu *menu)
 }
 
 /**
+ * menu_move_with_view - Move the selection, and the view with it
+ * @param menu  Current Menu
+ * @param delta Entries to move, down if positive
+ * @retval enum #MenuRedrawFlags, e.g. #MENU_REDRAW_CURRENT
+ *
+ * As Vim's Ctrl-D, Ctrl-F...: the highlighted line moves, and the list with it,
+ * so it stays on its row of the screen.  Where the list can't move (its
+ * start, its end), the line does: to the first or last entry at most.
+ */
+static MenuRedrawFlags menu_move_with_view(struct Menu *menu, int delta)
+{
+  if (menu->max == 0)
+  {
+    mutt_error(_("No entries"));
+    return MENU_REDRAW_NONE;
+  }
+
+  int index = menu->current + delta;
+  index = MAX(MIN(index, menu->max - 1), 0);
+  if (index == menu->current)
+  {
+    mutt_message((delta > 0) ? _("You are on the last entry") : _("You are on the first entry"));
+    return MENU_REDRAW_NONE;
+  }
+
+  int top = menu->top + (index - menu->current);
+  // The list fills the screen: it doesn't go past its start or its end
+  if (menu->max <= menu->page_len)
+    top = 0;
+  else
+    top = MAX(MIN(top, menu->max - menu->page_len), 0);
+
+  return menu_set_and_notify(menu, menu_drag_view(menu, top, index), index);
+}
+
+/**
  * menu_half_up - Move the focus up half a page in the menu
  * @param menu  Current Menu
  * @param count Number of half-pages to move (0 = move by 1)
@@ -528,7 +564,7 @@ MenuRedrawFlags menu_current_bottom(struct Menu *menu)
  */
 MenuRedrawFlags menu_half_up(struct Menu *menu, int count)
 {
-  return menu_move_view_relative(menu, 0 - MAX(count, 1) * (menu->page_len / 2));
+  return menu_move_with_view(menu, 0 - MIN(MAX(count, 1), MAX(menu->max, 1)) * MAX(menu->page_len / 2, 1));
 }
 
 /**
@@ -539,7 +575,7 @@ MenuRedrawFlags menu_half_up(struct Menu *menu, int count)
  */
 MenuRedrawFlags menu_half_down(struct Menu *menu, int count)
 {
-  return menu_move_view_relative(menu, MAX(count, 1) * (menu->page_len / 2));
+  return menu_move_with_view(menu, MIN(MAX(count, 1), MAX(menu->max, 1)) * MAX(menu->page_len / 2, 1));
 }
 
 /**
@@ -578,7 +614,7 @@ MenuRedrawFlags menu_next_line(struct Menu *menu, int count)
  */
 MenuRedrawFlags menu_prev_page(struct Menu *menu, int count)
 {
-  return menu_move_view_relative(menu, 0 - MAX(count, 1) * menu->page_len);
+  return menu_move_with_view(menu, 0 - MIN(MAX(count, 1), MAX(menu->max, 1)) * MAX(menu->page_len, 1));
 }
 
 /**
@@ -589,5 +625,5 @@ MenuRedrawFlags menu_prev_page(struct Menu *menu, int count)
  */
 MenuRedrawFlags menu_next_page(struct Menu *menu, int count)
 {
-  return menu_move_view_relative(menu, MAX(count, 1) * menu->page_len);
+  return menu_move_with_view(menu, MIN(MAX(count, 1), MAX(menu->max, 1)) * MAX(menu->page_len, 1));
 }

@@ -367,6 +367,14 @@ static void match_body_patterns(char *pat, struct Line *lines, int line_num)
   // don't consider line endings part of the buffer for regex matching
   bool has_nl = false;
   size_t buflen = mutt_str_len(pat);
+
+  // A giant line (no real mail has one) isn't coloured: some patterns take
+  // time that grows with the square of its length, and would freeze the screen
+  if (buflen > 10000)
+  {
+    lines[line_num].syntax_arr_size = 0;
+    return;
+  }
   if ((buflen > 0) && (pat[buflen - 1] == '\n'))
   {
     has_nl = true;
@@ -802,7 +810,8 @@ static int fill_buffer(FILE *fp, LOFF_T *bytes_read, LOFF_T offset, unsigned cha
 
   if (*buf_ready == 0)
   {
-    if (offset != *bytes_read)
+    // Something else may have read the file meanwhile: trust where it is, not bytes_read
+    if ((offset != *bytes_read) || (ftello(fp) != offset))
     {
       if (!mutt_file_seek(fp, offset, SEEK_SET))
       {
@@ -1275,6 +1284,9 @@ int display_line(FILE *fp, LOFF_T *bytes_read, struct Line **lines,
   cnt = format_line(win_pager, lines, line_num, buf, flags, NULL, b_read, &ch,
                     &vch, &col, &special, win_pager->state.cols, ansi_list);
   buf_ptr = buf + cnt;
+  // Broken in the middle of a word?  Then a URL carries on onto the next row;
+  // else what starts it is something else
+  bool mid_word = (cnt < b_read) && !mutt_isspace(buf[cnt]);
 
   /* move the break point only if smart_wrap is set */
   const bool c_smart_wrap = cs_subset_bool(NeoMutt->sub, "smart_wrap");
@@ -1293,7 +1305,10 @@ int display_line(FILE *fp, LOFF_T *bytes_read, struct Line **lines,
       if (ch == 0)
         buf_ptr = buf + cnt;
       else
+      {
         cnt = ch + 1;
+        mid_word = false; // moved to a space
+      }
     }
 
     /* skip leading blanks on the next line too */
@@ -1308,6 +1323,7 @@ int display_line(FILE *fp, LOFF_T *bytes_read, struct Line **lines,
 
   if (((int) (buf_ptr - buf) < b_read) && !(*lines)[line_num + 1].cont_line)
     append_line(*lines, line_num, (int) (buf_ptr - buf));
+  (*lines)[line_num + 1].cont_word = mid_word;
   (*lines)[line_num + 1].offset = cur_line->offset + (long) (buf_ptr - buf);
 
   /* if we don't need to display the line we are done */

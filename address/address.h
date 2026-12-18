@@ -68,6 +68,7 @@ struct Address *mutt_addr_new        (void);
 bool            mutt_addr_to_intl    (struct Address *a);
 bool            mutt_addr_to_local   (struct Address *a);
 bool            mutt_addr_uses_unicode(const char *str);
+bool            mutt_addr_name_misleads(const struct Address *a);
 size_t          mutt_addr_write      (struct Buffer *buf, struct Address *addr, bool display);
 
 /* Functions that work on struct AddressList */

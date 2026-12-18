@@ -228,6 +228,27 @@ void index_shared_data_set_mview(struct IndexSharedData *shared, struct MailboxV
 }
 
 /**
+ * index_shared_data_set_email_quiet - Set the current Email, without telling anyone
+ * @param shared Shared Index data
+ * @param e      Current Email, may be NULL
+ *
+ * For a page that shows several messages: which one the functions work on
+ * changes, the page doesn't.  It's still watched: if it's freed, the pointer
+ * is cleared, as with index_shared_data_set_email().
+ */
+void index_shared_data_set_email_quiet(struct IndexSharedData *shared, struct Email *e)
+{
+  if (!shared || (shared->email == e))
+    return;
+  if (shared->email)
+    notify_observer_remove(shared->email->notify, index_shared_email_observer, shared);
+  shared->email = e;
+  shared->email_seq = e ? e->sequence : 0;
+  if (e)
+    notify_observer_add(e->notify, NT_EMAIL, index_shared_email_observer, shared);
+}
+
+/**
  * index_shared_data_set_email - Set the current Email for the Index and friends
  * @param shared Shared Index data
  * @param e      Current Email, may be NULL

@@ -306,6 +306,9 @@ void test_fini(void);
   NEOMUTT_TEST_ITEM(test_mutt_date_parse_imap)                                 \
   NEOMUTT_TEST_ITEM(test_mutt_date_sleep_ms)                                   \
                                                                                \
+  /* pager */                                                                  \
+  NEOMUTT_TEST_ITEM(test_quoted_trail_find)                                    \
+                                                                               \
   /* editor */                                                                 \
   NEOMUTT_TEST_ITEM(test_editor_backspace)                                     \
   NEOMUTT_TEST_ITEM(test_editor_backward_char)                                 \

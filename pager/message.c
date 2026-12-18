@@ -40,6 +40,7 @@
 #include "gui/lib.h"
 #include "mutt.h"
 #include "lib.h"
+#include "message.h"
 #include "attach/lib.h"
 #include "expando/lib.h"
 #include "index/lib.h"
@@ -158,7 +159,7 @@ static void process_protected_headers(struct Mailbox *m, struct Email *e)
  *
  * @note Flags may be added to @a cmflags
  */
-static int email_to_file(struct Message *msg, struct Buffer *tempfile,
+int email_to_file(struct Message *msg, struct Buffer *tempfile,
                          struct Mailbox *m, struct Email *e, const char *header,
                          int wrap_len, CopyMessageFlags *cmflags)
 {
@@ -396,7 +397,7 @@ static void notify_crypto(struct Email *e, struct Message *msg, CopyMessageFlags
  * @param win_index Index Window
  * @param win_pager Pager Window
  */
-static void squash_index_panel(struct Mailbox *m, struct MuttWindow *win_index,
+void squash_index_panel(struct Mailbox *m, struct MuttWindow *win_index,
                                struct MuttWindow *win_pager)
 {
   const short c_pager_index_lines = cs_subset_number(NeoMutt->sub, "pager_index_lines");
@@ -423,7 +424,7 @@ static void squash_index_panel(struct Mailbox *m, struct MuttWindow *win_index,
  * @param win_index Index Window
  * @param win_pager Pager Window
  */
-static void expand_index_panel(struct MuttWindow *win_index, struct MuttWindow *win_pager)
+void expand_index_panel(struct MuttWindow *win_index, struct MuttWindow *win_pager)
 {
   win_index->size = MUTT_WIN_SIZE_MAXIMISE;
   win_index->req_rows = MUTT_WIN_SIZE_UNLIMITED;

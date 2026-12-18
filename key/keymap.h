@@ -51,6 +51,8 @@ struct Keymap
 };
 STAILQ_HEAD(KeymapList, Keymap);
 
+extern unsigned int KeymapGeneration;
+
 struct Keymap *keymap_alloc        (size_t len, keycode_t *keys);
 void           keymap_free         (struct Keymap **pptr);
 void           keymaplist_free     (struct KeymapList *kml);
@@ -59,6 +61,7 @@ struct Keymap *keymap_compare      (struct Keymap *km1, struct Keymap *km2, size
 bool           keymap_expand_key   (struct Keymap *km, struct Buffer *buf);
 void           keymap_expand_string(const char *str, struct Buffer *buf);
 void           keymap_get_name     (int c, struct Buffer *buf);
+void           keymap_pretty_key   (const char *in, struct Buffer *out);
 
 int            parse_fkey          (char *str);
 int            parse_keycode       (const char *str);

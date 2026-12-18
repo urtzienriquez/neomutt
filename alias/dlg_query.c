@@ -318,7 +318,7 @@ static struct SimpleDialogWindows query_dialog_new(struct AliasMenuData *mdata,
   menu->make_entry = query_make_entry;
   menu->tag = query_tag;
   menu->max = ARRAY_SIZE(&mdata->ava);
-  mdata->title = mutt_str_dup(_("Query"));
+  mdata->title = mutt_str_dup(_("Address book"));
   menu->mdata = mdata;
   menu->mdata_free = NULL; // Menu doesn't own the data
 
@@ -328,7 +328,7 @@ static struct SimpleDialogWindows query_dialog_new(struct AliasMenuData *mdata,
   win_menu->recalc = alias_recalc;
 
   char title[256] = { 0 };
-  snprintf(title, sizeof(title), "%s: %s", mdata->title, query);
+  snprintf(title, sizeof(title), _("  %s: \"%s\"    Enter choose    Space select    Esc close  "), mdata->title, query);
   sbar_set_title(sdw.sbar, title);
 
   // NT_COLOR is handled by the SimpleDialog
@@ -382,7 +382,12 @@ static bool dlg_query(struct Buffer *buf, struct AliasMenuData *mdata)
     event = km_dokey(mod_data->menu_query, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op < 0)
+    if (op == OP_ABORT) // Esc: close, as '-'
+    {
+      op = OP_GDL_EXIT;
+      event.op = op;
+    }
+    else if (op < 0)
       continue;
     if (op == OP_NULL)
     {

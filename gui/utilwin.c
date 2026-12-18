@@ -61,6 +61,7 @@
 #include "mutt/lib.h"
 #include "core/lib.h"
 #include "utilwin.h"
+#include "keyhelp.h"
 #include "color/lib.h"
 #include "key/lib.h"
 #include "module_data.h"
@@ -199,6 +200,8 @@ static int utilwin_window_observer(struct NotifyCallback *nc)
   else if (nc->event_subtype == NT_WINDOW_DELETE)
   {
     notify_observer_remove(NeoMutt->notify, utilwin_key_observer, win);
+    notify_observer_remove(NeoMutt->notify, keyhelp_key_observer, NULL);
+    keyhelp_cleanup();
     notify_observer_remove(win->notify, utilwin_window_observer, win);
     mutt_debug(LL_DEBUG5, "window delete done\n");
   }
@@ -231,6 +234,7 @@ struct MuttWindow *utilwin_new(void)
     mod_data->utility_window = win;
 
   notify_observer_add(NeoMutt->notify, NT_KEY, utilwin_key_observer, win);
+  notify_observer_add(NeoMutt->notify, NT_KEY, keyhelp_key_observer, NULL);
   notify_observer_add(win->notify, NT_WINDOW, utilwin_window_observer, win);
 
   return win;

@@ -45,6 +45,7 @@
 #include "email/lib.h"
 #include "core/lib.h"
 #include "gui/lib.h"
+#include "gui/keyhelp.h"
 #include "mutt.h"
 #include "debug/lib.h"
 #include "lib.h"
@@ -60,6 +61,7 @@
 #include "mutt_logging.h"
 #include "mutt_mailbox.h"
 #include "mx.h"
+#include "conversation.h"
 #include "private_data.h"
 
 /// Help Bar for the Pager's Help Page
@@ -267,6 +269,11 @@ int dlg_pager(struct PagerView *pview)
       break;
   }
 
+  // The hints: a message's keys only for a message
+  const char *old_screen = keyhelp_set_screen(((pview->mode == PAGER_MODE_EMAIL) ||
+                                               (pview->mode == PAGER_MODE_ATTACH_E)) ?
+                                                  NULL : "view");
+
   //===========================================================================
   // ACT 2 - Declare, initialize local variables, read config, etc.
   //===========================================================================
@@ -340,6 +347,7 @@ int dlg_pager(struct PagerView *pview)
     for (size_t i = 0; i < priv->lines_max; i++)
       FREE(&priv->lines[i].syntax);
     FREE(&priv->lines);
+    keyhelp_set_screen(old_screen);
     return -1;
   }
 
@@ -350,6 +358,7 @@ int dlg_pager(struct PagerView *pview)
     for (size_t i = 0; i < priv->lines_max; i++)
       FREE(&priv->lines[i].syntax);
     FREE(&priv->lines);
+    keyhelp_set_screen(old_screen);
     return -1;
   }
   unlink(pview->pdata->fname);
@@ -376,6 +385,11 @@ int dlg_pager(struct PagerView *pview)
   // Force an initial paint, which will populate priv->lines
   pager_queue_redraw(priv, PAGER_REDRAW_PAGER);
   window_redraw(NULL);
+  if (pview->conv)
+  {
+    conversation_pager_start(priv);
+    window_redraw(NULL);
+  }
 
   priv->loop = PAGER_LOOP_CONTINUE;
   do
@@ -394,7 +408,17 @@ int dlg_pager(struct PagerView *pview)
     }
     else
     {
-      mutt_window_move(priv->pview->win_pbar, 0, priv->pview->win_pager->state.cols - 1);
+      // The terminal's cursor on the Pager's, else out of the way on the status bar
+      int row = 0, col = 0;
+      if (pager_cursor_screen(priv, &row, &col))
+      {
+        mutt_window_move(priv->pview->win_pager, row, col);
+        mutt_curses_set_cursor(MUTT_CURSOR_VISIBLE);
+      }
+      else
+      {
+        mutt_window_move(priv->pview->win_pbar, 0, priv->pview->win_pager->state.cols - 1);
+      }
     }
 
     // force redraw of the screen at every iteration of the event loop
@@ -511,8 +535,38 @@ int dlg_pager(struct PagerView *pview)
 
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
 
+    // Esc: drop the selection, else the search's highlighting (as Vim's :noh)
+    if (op == OP_ABORT)
+    {
+      if (priv->visual)
+      {
+        priv->visual = 0;
+        pager_queue_redraw(priv, PAGER_REDRAW_PAGER);
+      }
+      else if (priv->search_flag)
+      {
+        priv->search_flag = 0;
+        pager_queue_redraw(priv, PAGER_REDRAW_PAGER);
+      }
+      msgwin_clear_text(NULL);
+      continue;
+    }
+
     if (op < OP_NULL)
       continue;
+
+    // q closes help and attachments, but not a message: that's -, or :q
+    if ((op == OP_GDL_EXIT) && (event.ch == 'q') && (pview->mode == PAGER_MODE_EMAIL))
+      continue;
+
+    // Ctrl-w h: into the sidebar; Ctrl-w j: into the attachments below
+    if ((op == OP_GGL_WINDOW_LEFT) && (pview->mode == PAGER_MODE_EMAIL))
+    {
+      const int sb_op = sb_focus(win_sidebar);
+      if (sb_op != OP_NULL)
+        mutt_push_macro_event(0, sb_op);
+      continue;
+    }
 
     if (op == OP_NULL)
     {
@@ -520,12 +574,30 @@ int dlg_pager(struct PagerView *pview)
       continue;
     }
 
+    if (pview->conv && conversation_pager_event(priv, shared, &event))
+      continue;
+
     int rc = pager_function_dispatcher(priv->pview->win_pager, &event);
 
     if (pview->mode == PAGER_MODE_EMAIL)
     {
       if ((rc == FR_UNKNOWN) && priv->pview->win_index)
+      {
+        // On a conversation, the list's functions work on the message under the cursor
+        // (Not on one of my replies, from another folder: it would be another)
+        if (pview->conv && !conversation_pager_target(priv, shared) &&
+            conversation_op_on_message(op))
+        {
+          mutt_error(_("This message is in another folder: open it there"));
+          continue;
+        }
         rc = index_function_dispatcher(priv->pview->win_index, &event);
+        if (pview->conv && (priv->loop == PAGER_LOOP_RELOAD) && !pview->conv->rerender)
+          priv->loop = PAGER_LOOP_CONTINUE; // the page shows them all: nothing to reload
+        // Deleted, starred, read...: the page shows it, the view where it was
+        if (pview->conv && (rc == FR_SUCCESS) && (priv->loop == PAGER_LOOP_CONTINUE))
+          conversation_pager_refresh(priv);
+      }
       if (rc == FR_UNKNOWN)
         rc = sb_function_dispatcher(win_sidebar, &event);
     }
@@ -583,6 +655,7 @@ int dlg_pager(struct PagerView *pview)
   attr_color_list_clear(&priv->ansi_list);
 
   priv->pview = NULL;
+  keyhelp_set_screen(old_screen);
 
   if (priv->loop == PAGER_LOOP_RELOAD)
     return PAGER_LOOP_RELOAD;

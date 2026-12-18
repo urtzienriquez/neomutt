@@ -83,6 +83,7 @@ struct IBarPrivateData
   char *status_format;            ///< Cached screen status string
   char *ts_status_format;         ///< Cached terminal status string
   char *ts_icon_format;           ///< Cached terminal icon string
+  char *program_status;           ///< Program status, as last reported to the terminal
 };
 
 /**
@@ -128,6 +129,19 @@ static int ibar_recalc(struct MuttWindow *win)
       mutt_str_replace(&ibar_data->ts_icon_format, buf_string(buf));
       win->actions |= WA_REPAINT;
       mutt_debug(LL_DEBUG5, "recalc done, request WA_REPAINT\n");
+    }
+  }
+
+  const struct Expando *c_program_status_format = cs_subset_expando(shared->sub, "program_status_format");
+  if (c_program_status_format && mod_data && mod_data->program_status_supported)
+  {
+    buf_reset(buf);
+    menu_status_line(buf, shared, priv->menu, -1, c_program_status_format);
+    // Report only what changed: the terminal keeps the last one
+    if (!buf_is_empty(buf) && !mutt_str_equal(buf_string(buf), ibar_data->program_status))
+    {
+      mutt_str_replace(&ibar_data->program_status, buf_string(buf));
+      mutt_program_status(ibar_data->program_status);
     }
   }
 
@@ -203,11 +217,12 @@ static int ibar_config_observer(struct NotifyCallback *nc)
   struct EventConfig *ev_c = nc->event_data;
   if (!ev_c->name)
     return 0;
-  if ((ev_c->name[0] != 's') && (ev_c->name[0] != 't'))
+  if ((ev_c->name[0] != 's') && (ev_c->name[0] != 't') && (ev_c->name[0] != 'p'))
     return 0;
 
   if (!mutt_str_equal(ev_c->name, "status_format") &&
       !mutt_str_equal(ev_c->name, "ts_enabled") &&
+      !mutt_str_equal(ev_c->name, "program_status_format") &&
       !mutt_str_equal(ev_c->name, "ts_icon_format") &&
       !mutt_str_equal(ev_c->name, "ts_status_format"))
   {
@@ -311,6 +326,7 @@ static void ibar_data_free(struct MuttWindow *win, void **ptr)
   FREE(&ibar_data->status_format);
   FREE(&ibar_data->ts_status_format);
   FREE(&ibar_data->ts_icon_format);
+  FREE(&ibar_data->program_status);
 
   FREE(ptr);
 }

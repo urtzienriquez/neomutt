@@ -450,7 +450,8 @@ int mutt_file_rmtree(const char *path)
     buf_printf(cur, "%s/%s", path, de->d_name);
     /* XXX make nonrecursive version */
 
-    if (stat(buf_string(cur), &st) == -1)
+    // lstat: a link is removed itself, never what it points to
+    if (lstat(buf_string(cur), &st) == -1)
     {
       rc = 1;
       continue;

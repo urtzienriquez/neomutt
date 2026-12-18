@@ -68,6 +68,7 @@
 #include "gui/lib.h"
 #include "pbar.h"
 #include "lib.h"
+#include "conversation.h"
 #include "color/lib.h"
 #include "expando/lib.h"
 #include "index/lib.h"
@@ -122,7 +123,15 @@ static int pbar_recalc(struct MuttWindow *win)
     mutt_str_copy(pager_progress_str, msg, sizeof(pager_progress_str));
   }
 
-  if ((priv->pview->mode == PAGER_MODE_EMAIL) || (priv->pview->mode == PAGER_MODE_ATTACH_E))
+  if (priv->pview->conv)
+  {
+    const int n = ARRAY_SIZE(&priv->pview->conv->entries);
+    buf_printf(buf, "  %s%*s", priv->pview->conv->title, 4, "");
+    if (n > 1)
+      buf_add_printf(buf, _("%d messages    "), n);
+    buf_add_printf(buf, "%s  ", pager_progress_str);
+  }
+  else if ((priv->pview->mode == PAGER_MODE_EMAIL) || (priv->pview->mode == PAGER_MODE_ATTACH_E))
   {
     int msg_in_pager = shared->mailbox_view ? shared->mailbox_view->msg_in_pager : -1;
 

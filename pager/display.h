@@ -52,6 +52,7 @@ struct Line
   short cid;                 ///< Default line colour, e.g. #MT_COLOR_SIGNATURE
   bool cont_line   : 1;      ///< Continuation of a previous line (wrapped by NeoMutt)
   bool cont_header : 1;      ///< Continuation of a header line (wrapped by MTA)
+  bool cont_word   : 1;      ///< Wrapped in the middle of a word (a URL carries on here)
 
   short syntax_arr_size;     ///< Number of items in syntax array
   struct TextSyntax *syntax; ///< Array of coloured text in the line

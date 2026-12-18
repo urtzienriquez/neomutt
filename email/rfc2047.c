@@ -767,6 +767,8 @@ void rfc2047_decode(char **pd)
 
   FREE(pd);
   *pd = buf_strdup(buf);
+  // Also in what wasn't encoded (raw UTF-8): no direction overrides, nothing invisible
+  mutt_mb_filter_corrupting(*pd);
 
 done:
   buf_pool_release(&buf);

@@ -578,6 +578,30 @@ static int trash_append(struct Mailbox *m)
 }
 
 /**
+ * keep_deleted - "Purge them?" "No": they stay, not marked any more
+ * @param m Mailbox
+ *
+ * Unmarked here and, at the next sync, on an IMAP server too: "no" keeps them.
+ */
+static void keep_deleted(struct Mailbox *m)
+{
+  int kept = 0;
+  for (int i = 0; i < m->msg_count; i++)
+  {
+    struct Email *e = m->emails[i];
+    if (!e)
+      break;
+    if (!e->deleted)
+      continue;
+    mutt_set_flag(m, e, MUTT_PURGE, false, true);
+    mutt_set_flag(m, e, MUTT_DELETE, false, true);
+    kept++;
+  }
+  if (kept > 0)
+    mutt_message(ngettext("Kept %d message", "Kept %d messages", kept), kept);
+}
+
+/**
  * mx_mbox_close - Save changes and close mailbox
  * @param m Mailbox
  * @retval enum #MxStatus
@@ -687,6 +711,8 @@ enum MxStatus mx_mbox_close(struct Mailbox *m)
     purge = query_quadoption(buf_string(buf), NeoMutt->sub, "delete");
     if (purge == MUTT_ABORT)
       goto cleanup;
+    if (purge == MUTT_NO)
+      keep_deleted(m);
   }
 
   const bool c_mark_old = cs_subset_bool(NeoMutt->sub, "mark_old");
@@ -952,21 +978,10 @@ enum MxStatus mx_mbox_sync(struct Mailbox *m)
       return MX_STATUS_ERROR;
     if (purge == MUTT_NO)
     {
+      // "No": keep them, unmarked, here and on the server; save the rest
+      keep_deleted(m);
       if (!m->changed)
-        return MX_STATUS_OK; /* nothing to do! */
-      /* let IMAP servers hold on to D flags */
-      if (m->type != MUTT_IMAP)
-      {
-        for (int i = 0; i < m->msg_count; i++)
-        {
-          struct Email *e = m->emails[i];
-          if (!e)
-            break;
-          e->deleted = false;
-          e->purge = false;
-        }
-        m->msg_deleted = 0;
-      }
+        return MX_STATUS_OK; /* nothing else to do */
     }
     mailbox_changed(m, NT_MAILBOX_UNTAG);
   }

@@ -458,9 +458,18 @@ static int index_index_observer(struct NotifyCallback *nc)
     return -1;
 
   struct MuttWindow *win = nc->global_data;
-  win->actions |= WA_RECALC;
-
   struct Menu *menu = win->wdata;
+
+  // Only the current email changed (the cursor moved): the menu redraws the two
+  // rows itself, the others are as they were
+  const struct IndexSharedData *shared_ev = nc->event_data;
+  if ((nc->event_type == NT_INDEX) && (nc->event_subtype == NT_INDEX_EMAIL) &&
+      shared_ev && shared_ev->email)
+  {
+    return 0;
+  }
+
+  win->actions |= WA_RECALC;
   menu_queue_redraw(menu, MENU_REDRAW_INDEX);
   mutt_debug(LL_DEBUG5, "index done, request WA_RECALC\n");
 
@@ -592,6 +601,10 @@ static int index_window_observer(struct NotifyCallback *nc)
  */
 static int index_recalc(struct MuttWindow *win)
 {
+  // Laid out again, or wiped: all the rows, not just the ones that moved
+  struct Menu *menu = win->wdata;
+  if (menu)
+    menu->redraw |= MENU_REDRAW_INDEX;
   win->actions |= WA_REPAINT;
   mutt_debug(LL_DEBUG5, "recalc done, request WA_REPAINT\n");
   return 0;
@@ -622,7 +635,10 @@ static int index_repaint(struct MuttWindow *win)
       menu->top = index - indicator;
   }
   menu_adjust(menu);
-  menu->redraw = MENU_REDRAW_INDEX;
+  // Only the cursor moved, within the page: just its old and new rows.
+  // Anything else (new mail, colours, a window gone from on top): all of them.
+  if ((menu->redraw != MENU_REDRAW_MOTION) || !window_is_focused(menu->win))
+    menu->redraw = MENU_REDRAW_INDEX;
 
   struct IndexPrivateData *priv = menu->mdata;
   struct IndexSharedData *shared = priv->shared;

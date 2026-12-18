@@ -88,16 +88,24 @@
 #define GNULIB_defined_setlocale
 
 #include "config.h"
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
+#include <signal.h>
 #include <limits.h>
 #include <pwd.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include "mutt/lib.h"
 #include "address/lib.h"
 #include "config/lib.h"
@@ -124,12 +132,16 @@
 #include "ncrypt/lib.h"
 #include "nntp/lib.h"
 #include "pager/lib.h"
+#include "pager/conversation.h"
 #include "parse/lib.h"
 #include "pop/lib.h"
 #include "postpone/lib.h"
 #include "question/lib.h"
 #include "send/lib.h"
 #include "sidebar/lib.h"
+#ifdef USE_HCACHE
+#include "store/lib.h"
+#endif
 #include "external.h"
 #include "globals.h"
 #include "mutt_logging.h"
@@ -137,6 +149,7 @@
 #include "muttlib.h"
 #include "mx.h"
 #include "nntp/adata.h" // IWYU pragma: keep
+#include "default_rc.h"
 #include "version.h"
 #ifdef USE_AUTOCRYPT
 #include "autocrypt/lib.h"
@@ -406,6 +419,58 @@ static bool get_hostname(struct ConfigSet *cs)
   return true;
 }
 
+
+/// The message cache of this run, removed at exit
+static char MsgCacheOwn[PATH_MAX] = { 0 };
+
+/**
+ * msg_cache_clean_stale - Remove the message caches of runs that have ended
+ * @param run $XDG_RUNTIME_DIR
+ */
+static void msg_cache_clean_stale(const char *run)
+{
+  struct Buffer *path = buf_pool_get();
+  buf_printf(path, "%s/neomutt", run);
+  DIR *dir = opendir(buf_string(path));
+  if (dir)
+  {
+    struct dirent *de = NULL;
+    while ((de = readdir(dir)))
+    {
+      const char *name = de->d_name;
+      bool stale = mutt_str_equal(name, "messages"); // the old, shared one
+      if (mutt_strn_equal(name, "messages-", 9) && isdigit((unsigned char) name[9]))
+      {
+        char *end = NULL;
+        long pid = strtol(name + 9, &end, 10);
+        stale = end && (*end == '\0') && (pid > 0) && (pid <= INT_MAX) &&
+                (kill((pid_t) pid, 0) == -1) && (errno == ESRCH);
+      }
+      if (!stale)
+        continue;
+      buf_printf(path, "%s/neomutt/%s", run, name);
+      struct stat st = { 0 };
+      if ((lstat(buf_string(path), &st) == 0) && S_ISDIR(st.st_mode))
+        mutt_file_rmtree(buf_string(path));
+    }
+    closedir(dir);
+  }
+  buf_pool_release(&path);
+}
+
+/**
+ * msg_cache_remove - Remove this run's message cache
+ */
+static void msg_cache_remove(void)
+{
+  if (MsgCacheOwn[0] == '\0')
+    return;
+  const char *const c_dir = cs_subset_path(NeoMutt->sub, "message_cache_dir");
+  if (mutt_str_equal(c_dir, MsgCacheOwn))
+    mutt_file_rmtree(MsgCacheOwn);
+  MsgCacheOwn[0] = '\0';
+}
+
 /**
  * mutt_init - Initialise NeoMutt
  * @param cs          Config Set
@@ -501,12 +566,52 @@ static int mutt_init(struct ConfigSet *cs, struct Buffer *dlevel,
   slist_free(&sl_mc);
   buf_pool_release(&mc);
 
+  /* Where mail is kept while NeoMutt works with it: the session's own
+   * directory ($XDG_RUNTIME_DIR), in memory, only for this user, and gone at
+   * logout.  Nothing about the mail is written to the disk. */
+  const char *env_run = mutt_str_getenv("XDG_RUNTIME_DIR");
+  struct stat st_run = { 0 };
+  const bool run_ok = env_run && (stat(env_run, &st_run) == 0) &&
+                      S_ISDIR(st_run.st_mode) && (st_run.st_uid == getuid()) &&
+                      ((st_run.st_mode & 077) == 0);
+
   /* "$tmp_dir" precedence: config file, environment, code */
   const char *env_tmp = mutt_str_getenv("TMPDIR");
   if (env_tmp)
   {
     config_str_set_initial(cs, "tmp_dir", env_tmp);
     config_str_set_initial(cs, "tmp_draft_dir", env_tmp);
+  }
+  else if (run_ok)
+  {
+    // Decoded mail, attachments and the drafts being written
+    struct Buffer *run = buf_pool_get();
+    buf_printf(run, "%s/neomutt", env_run);
+    config_str_set_initial(cs, "tmp_dir", buf_string(run));
+    config_str_set_initial(cs, "tmp_draft_dir", buf_string(run));
+    buf_pool_release(&run);
+  }
+
+  if (run_ok)
+  {
+    struct Buffer *dir = buf_pool_get();
+    // Messages, once fetched from the server: opening them again is instant.
+    // Only while NeoMutt runs: each run its own, removed at exit (and, if one
+    // ended without that, at the next start).
+    msg_cache_clean_stale(env_run);
+    buf_printf(dir, "%s/neomutt/messages-%d", env_run, (int) getpid());
+    mutt_str_copy(MsgCacheOwn, buf_string(dir), sizeof(MsgCacheOwn));
+    config_str_set_initial(cs, "message_cache_dir", buf_string(dir));
+#ifdef USE_HCACHE
+    // Headers (senders, subjects, dates): the list opens without fetching them
+    if (store_is_valid_backend("lmdb"))
+    {
+      config_str_set_initial(cs, "header_cache_backend", "lmdb");
+      buf_printf(dir, "%s/neomutt/headers", env_run);
+      config_str_set_initial(cs, "header_cache", buf_string(dir));
+    }
+#endif
+    buf_pool_release(&dir);
   }
 
   /* "$visual", "$editor" precedence: config file, environment, code */
@@ -572,6 +677,17 @@ static int mutt_init(struct ConfigSet *cs, struct Buffer *dlevel,
     {
       cs_str_string_set(cs, "alias_file", *cp, NULL);
       break;
+    }
+  }
+
+  /* The settings NeoMutt starts with: a modern look, Vim's keys */
+  for (const char *const *line = DefaultRc; *line; line++)
+  {
+    buf_strcpy(buf, *line);
+    if (parse_rc_line(buf, pc, pe) == MUTT_CMD_ERROR)
+    {
+      mutt_error("%s: %s", *line, buf_string(pe->message));
+      need_pause = true;
     }
   }
 
@@ -743,11 +859,26 @@ static int start_curses(void)
   struct ColorModuleData *color_mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_COLOR);
   colors_init(color_mod_data);
   keypad(stdscr, true);
+  /* Esc alone cancels at once: wait 25ms, not a second, for the rest of a key's
+   * escape sequence, unless $ESCDELAY says otherwise */
+  if (!mutt_str_getenv("ESCDELAY"))
+    set_escdelay(25);
   cbreak();
   noecho();
   nonl();
   typeahead(-1); /* simulate smooth scrolling */
   meta(stdscr, true);
+
+  /* Ctrl-S would stop the terminal's output (flow control) until Ctrl-Q: to
+   * the user, NeoMutt frozen.  Off while it runs, as in Vim; curses keeps it */
+  struct termios tio = { 0 };
+  if (tcgetattr(STDIN_FILENO, &tio) == 0)
+  {
+    tio.c_iflag &= ~IXON;
+    tcsetattr(STDIN_FILENO, TCSANOW, &tio);
+    def_prog_mode();
+  }
+
   struct KeyModuleData *mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_KEY);
   ext_keys_init(mod_data->key_names);
 
@@ -1021,6 +1152,13 @@ static bool dump_info(struct CliInfo *ci, struct ConfigSet *cs)
  */
 int main(int argc, char *argv[], char *envp[])
 {
+  // Decrypted mail and passwords live in this process: no core dumps of it,
+  // and other programs can't read its memory (ptrace)
+  struct rlimit rl_core = { 0, 0 };
+  setrlimit(RLIMIT_CORE, &rl_core);
+#ifdef __linux__
+  prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
   MuttLogger = log_disp_queue;
 
   struct Email *e = NULL;
@@ -1635,6 +1773,7 @@ int main(int argc, char *argv[], char *envp[])
       log_queue_empty();
       repeat_error = false;
     }
+    conversation_cleanup();
     imap_logout_all();
     // TEST43: neomutt (no change to mailbox)
     // TEST44: neomutt (change mailbox)
@@ -1642,6 +1781,8 @@ int main(int argc, char *argv[], char *envp[])
   rc = 0;
 
 done:
+  if (NeoMutt)
+    msg_cache_remove();
   neomutt_gui_cleanup(NeoMutt);
   /* Repeat the last message to the user */
   if (repeat_error && ErrorBufMessage)

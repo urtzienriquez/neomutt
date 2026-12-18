@@ -176,10 +176,36 @@ static void body_description(const struct ExpandoNode *node, void *data,
     return;
   }
 
-  if (!aptr->body->d_filename && !aptr->body->filename)
+  // No name, or only NeoMutt's own temporary file (the text of a message being
+  // written): say what it is
+  const struct Body *b = aptr->body;
+  if (!b->d_filename && (!b->filename || b->unlink))
   {
-    const char *s = "<no description>";
-    buf_strcpy(buf, s);
+    if (b->type == TYPE_MULTIPART)
+    {
+      if (mutt_istr_equal(b->subtype, "alternative"))
+        buf_strcpy(buf, _("Message (text and HTML)"));
+      else if (mutt_istr_equal(b->subtype, "related"))
+        buf_strcpy(buf, _("Message with pictures"));
+      else if (mutt_istr_equal(b->subtype, "signed"))
+        buf_strcpy(buf, _("Signed message"));
+      else if (mutt_istr_equal(b->subtype, "encrypted"))
+        buf_strcpy(buf, _("Encrypted message"));
+      else
+        buf_strcpy(buf, _("Message"));
+    }
+    else if ((b->type == TYPE_TEXT) && mutt_istr_equal(b->subtype, "html"))
+    {
+      buf_strcpy(buf, _("Message text (HTML)"));
+    }
+    else if (b->type == TYPE_TEXT)
+    {
+      buf_strcpy(buf, _("Message text"));
+    }
+    else
+    {
+      buf_printf(buf, "%s/%s", BODY_TYPE(b), NONULL(b->subtype));
+    }
     return;
   }
 

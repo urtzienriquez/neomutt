@@ -80,6 +80,10 @@ static const struct MenuFuncOp OpGeneric[] = { /* map: generic */
   { "run-shell-command",             OP_GGL_RUN_SHELL_COMMAND },
   { "show-version",                  OP_GGL_SHOW_VERSION },
   { "view-keycodes",                 OP_GGL_VIEW_KEYCODES },
+  { "window-down",                   OP_GGL_WINDOW_DOWN },
+  { "window-left",                   OP_GGL_WINDOW_LEFT },
+  { "window-right",                  OP_GGL_WINDOW_RIGHT },
+  { "window-up",                     OP_GGL_WINDOW_UP },
 
   // Generic Scrolling
   { "scroll-end",                    OP_GSC_SCROLL_END },
@@ -181,29 +185,30 @@ static const struct MenuFuncOp OpGeneric[] = { /* map: generic */
  * GenericDefaultBindings - Key bindings for the Generic Menu
  */
 static const struct MenuOpSeq GenericDefaultBindings[] = { /* map: generic */
-  { OP_GDL_QUIT,                           "q" },
-  { OP_GGL_DISPLAY_HELP,                   "?" },
+  { OP_GDL_QUIT,                           "-" },              // back (q does nothing; :q quits)
+  { OP_GGL_DISPLAY_HELP,                   "g?" },
   { OP_GGL_REDRAW_SCREEN,                  "\014" },           // <Ctrl-L>
   { OP_GGL_RUN_COMMAND,                    ":" },
   { OP_GGL_RUN_SHELL_COMMAND,              "!" },
   { OP_GGL_SHOW_VERSION,                   "V" },
-  { OP_GSC_SCROLL_HALF_DOWN,               "]" },
-  { OP_GSC_SCROLL_HALF_UP,                 "[" },
+  { OP_GGL_WINDOW_DOWN,                    "\027j" },         // <Ctrl-W> j, as in Vim
+  { OP_GGL_WINDOW_LEFT,                    "\027h" },
+  { OP_GGL_WINDOW_RIGHT,                   "\027l" },
+  { OP_GGL_WINDOW_UP,                      "\027k" },
   { OP_GSC_SCROLL_LINE_DOWN,               ">" },
   { OP_GSC_SCROLL_LINE_UP,                 "<" },
   { OP_GSC_SCROLL_PAGE_DOWN,               "<pagedown>" },
   { OP_GSC_SCROLL_PAGE_DOWN,               "<right>" },
-  { OP_GSC_SCROLL_PAGE_DOWN,               "z" },
   { OP_GSC_SCROLL_PAGE_UP,                 "<left>" },
   { OP_GSC_SCROLL_PAGE_UP,                 "<pageup>" },
-  { OP_GSC_SCROLL_PAGE_UP,                 "Z" },
   { OP_GSL_ACTIVATE_ENTRY,                 "<keypadenter>" },
   { OP_GSL_ACTIVATE_ENTRY,                 "\n" },             // <Enter>
   { OP_GSL_ACTIVATE_ENTRY,                 "\r" },             // <Return>
   { OP_GSL_SELECT_FIRST_ENTRY,             "<home>" },
   { OP_GSL_SELECT_FIRST_ENTRY,             "=" },
-  { OP_GSL_SELECT_LAST_ENTRY,              "*" },
+  { OP_GSL_SELECT_FIRST_ENTRY,             "gg" },
   { OP_GSL_SELECT_LAST_ENTRY,              "<end>" },
+  { OP_GSL_SELECT_LAST_ENTRY,              "G" },
   { OP_GSL_SELECT_NEXT_ENTRY,              "<down>" },
   { OP_GSL_SELECT_NEXT_ENTRY,              "j" },
   { OP_GSL_SELECT_PAGE_BOTTOM,             "L" },
@@ -211,9 +216,11 @@ static const struct MenuOpSeq GenericDefaultBindings[] = { /* map: generic */
   { OP_GSL_SELECT_PAGE_TOP,                "H" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,          "<up>" },
   { OP_GSL_SELECT_PREVIOUS_ENTRY,          "k" },
+  { OP_GSR_SEARCH_BACKWARD,                "?" },
   { OP_GSR_SEARCH_BACKWARD,                "\033/" },          // <Alt-/>
   { OP_GSR_SEARCH_FORWARD,                 "/" },
   { OP_GSR_SEARCH_NEXT,                    "n" },
+  { OP_GSR_SEARCH_PREVIOUS,                "N" },
   { OP_GTG_APPLY_TO_TAGGED,                ";" },
   { OP_GTG_TOGGLE_TAG,                     "t" },
   { 0, NULL },

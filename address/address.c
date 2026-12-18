@@ -1509,6 +1509,24 @@ void mutt_addrlist_prepend(struct AddressList *al, struct Address *a)
 }
 
 /**
+ * mutt_addr_name_misleads - Does an address's name look like another address?
+ * @param a Address
+ * @retval true Its name has an '@' or '<' and isn't its own address
+ *
+ * "support@bank.example" <evil@x.example>: showing the name alone would show
+ * an address it isn't.  Show the address instead.
+ */
+bool mutt_addr_name_misleads(const struct Address *a)
+{
+  if (!a || !a->personal || buf_is_empty(a->personal))
+    return false;
+  const char *name = buf_string(a->personal);
+  if (!strchr(name, '@') && !strchr(name, '<'))
+    return false;
+  return !mutt_istr_equal(name, buf_string(a->mailbox));
+}
+
+/**
  * mutt_addr_uses_unicode - Does this address use Unicode character
  * @param str Address string to check
  * @retval true The string uses 8-bit characters

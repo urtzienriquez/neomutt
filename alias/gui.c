@@ -71,22 +71,17 @@ int alias_config_observer(struct NotifyCallback *nc)
  */
 void alias_set_title(struct MuttWindow *sbar, char *menu_name, char *limit)
 {
-  if (!limit)
-  {
-    sbar_set_title(sbar, menu_name);
-    return;
-  }
-
+  // As the other screens: plain words, and how to choose or leave, since the
+  // message line may be busy with the prompt that opened this
   char buf[256] = { 0 };
-
-  int len = snprintf(buf, sizeof(buf), "%s - ", menu_name);
-  if (len < 0)
-    len = 0;
-  if (len >= (int) sizeof(buf))
-    len = sizeof(buf) - 1;
-
-  snprintf(buf + len, sizeof(buf) - len, _("Limit: %s"), limit);
-
+  const char *keys = _("Enter choose    Space select    Esc close");
+  const char *word = limit;
+  if (word && mutt_str_startswith(word, "~f ^")) // completing "an": ~f ^an
+    word += 4;
+  if (word && *word)
+    snprintf(buf, sizeof(buf), _("  %s matching \"%s\"    %s  "), menu_name, word, keys);
+  else
+    snprintf(buf, sizeof(buf), "  %s    %s  ", menu_name, keys);
   sbar_set_title(sbar, buf);
 }
 

@@ -28,6 +28,12 @@
 bool mutt_ts_capability(void);
 void mutt_ts_status(char *str);
 void mutt_ts_icon(char *str);
+bool mutt_program_status_capability(void);
+void mutt_program_status(const char *msg);
+void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent, const bool *wrapped, bool emit);
+bool mutt_hyperlink_at(int row, int col, struct Buffer *url);
+void mutt_hyperlinks_flush(void);
+void mutt_clipboard_copy(const char *text);
 
 const char *mutt_tigetstr(const char *name);
 

@@ -74,6 +74,7 @@ enum CommandId
   CMD_COLOR,                 ///< `:color`               @sa #CMD_UNCOLOR
   CMD_CRYPT_HOOK,            ///< `:crypt-hook`
   CMD_ECHO,                  ///< `:echo`
+  CMD_QUIT,                  ///< `:q`, `:quit`, `:q!`
   CMD_EXEC,                  ///< `:exec`
   CMD_FCC_HOOK,              ///< `:fcc-hook`
   CMD_FCC_SAVE_HOOK,         ///< `:fcc-save-hook`

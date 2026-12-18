@@ -59,6 +59,7 @@
 #include "mutt_logging.h"
 #include "mutt_window.h"
 #include "opcodes.h"
+#include "terminal.h"
 #include "thread.h"
 
 /**
@@ -88,6 +89,7 @@ void mutt_refresh(void)
 
   /* else */
   refresh();
+  mutt_hyperlinks_flush();
 }
 
 /**

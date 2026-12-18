@@ -89,6 +89,7 @@
 #include "mutt/lib.h"
 #include "core/lib.h"
 #include "msgwin.h"
+#include "keyhelp.h"
 #include "color/lib.h"
 #include "module_data.h"
 #include "msgcont.h"
@@ -258,6 +259,22 @@ static int msgwin_repaint(struct MuttWindow *win)
 
   const char *str = buf_string(wdata->text);
   const int max_rows = MIN(MSGWIN_MAX_ROWS, win->state.rows);
+
+  // Nothing to say: the main keys of the screen
+  if (ARRAY_EMPTY(&wdata->rows[0]) && keyhelp_draw_hints(win))
+  {
+    mutt_curses_set_color_by_id(MT_COLOR_NORMAL);
+    mutt_window_clrtoeol(win);
+    for (int i = 1; i < max_rows; i++)
+    {
+      mutt_window_move(win, i, 0);
+      mutt_window_clrtoeol(win);
+    }
+    wdata->row = 0;
+    wdata->col = 0;
+    return 0;
+  }
+
   for (int i = 0; i < max_rows; i++)
   {
     mutt_window_move(win, i, 0);

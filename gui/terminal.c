@@ -30,6 +30,8 @@
 #include "config.h"
 #include <stdbool.h>
 #include <stdio.h>
+#include <ctype.h>
+#include <stdlib.h>
 #include "mutt/lib.h"
 #include "terminal.h"
 #include "mutt_curses.h"
@@ -125,12 +127,39 @@ bool mutt_ts_capability(void)
  *
  * @note To clear the text, set the title to a single space.
  */
+/**
+ * ts_clean - Make a title safe to send to the terminal
+ * @param str Title
+ * @param buf Result: control characters (C0, DEL, C1) as '?'
+ *
+ * A title can show a folder's name, or with a $ts_status_format of one's own,
+ * a subject: an escape in it must not end the title and start something else.
+ */
+static void ts_clean(const char *str, struct Buffer *buf)
+{
+  for (const unsigned char *p = (const unsigned char *) str; *p; p++)
+  {
+    if ((*p < 0x20) || (*p == 0x7f))
+      buf_addch(buf, '?');
+    else if ((p[0] == 0xc2) && (p[1] >= 0x80) && (p[1] <= 0x9f)) // U+0080-U+009F
+    {
+      buf_addch(buf, '?');
+      p++;
+    }
+    else
+      buf_addch(buf, *p);
+  }
+}
+
 void mutt_ts_status(char *str)
 {
   if (!str || (*str == '\0'))
     return;
 
-  fprintf(stderr, "%s%s%s", TSL, str, FSL);
+  struct Buffer *buf = buf_pool_get();
+  ts_clean(str, buf);
+  fprintf(stderr, "%s%s%s", TSL, buf_string(buf), FSL);
+  buf_pool_release(&buf);
 }
 
 /**
@@ -145,5 +174,470 @@ void mutt_ts_icon(char *str)
     return;
 
   /* icon setting is not supported in terminfo, so hardcode the escape */
-  fprintf(stderr, "\033]1;%s\007", str); // Escape
+  struct Buffer *buf = buf_pool_get();
+  ts_clean(str, buf);
+  fprintf(stderr, "\033]1;%s\007", buf_string(buf)); // Escape
+  buf_pool_release(&buf);
+}
+
+/**
+ * mutt_program_status_capability - Does the terminal take program status reports?
+ * @retval true The terminal understands OSC 7501 (the Program Status Protocol)
+ *
+ * Rex's terminals (rextty, the Rex apps) do: their terminfo entry has the
+ * `Pst` capability, and their programs see $REX_BLOCK.
+ *
+ * @note This must happen after the terminfo has been initialised.
+ */
+bool mutt_program_status_capability(void)
+{
+#ifdef HAVE_USE_EXTENDED_NAMES
+  if (mutt_tigetstr("Pst"))
+    return true;
+#endif
+  return mutt_str_getenv("REX_BLOCK") != NULL;
+}
+
+/**
+ * mutt_program_status - Report NeoMutt's status to the terminal (OSC 7501)
+ * @param msg One line describing the status, e.g. "Inbox · 3 unread"
+ *
+ * The state is always "idle": the report says what's there, it never asks
+ * for attention, so the terminal shows it but doesn't notify.
+ */
+void mutt_program_status(const char *msg)
+{
+  if (!msg)
+    return;
+
+  // Base64 keeps the report escape-sequence safe, whatever the text holds
+  const size_t len = mutt_str_len(msg);
+  const size_t enc_len = ((len + 2) / 3) * 4 + 1;
+  char *enc = mutt_mem_malloc(enc_len);
+  mutt_b64_encode(msg, len, enc, enc_len);
+  fprintf(stderr, "\033]7501;state=idle:app=neomutt:msg=%s\033\\", enc);
+  fflush(stderr);
+  FREE(&enc);
+}
+
+/**
+ * struct LinkArea - An area of the screen whose URLs are links
+ */
+struct LinkArea
+{
+  int row, col, rows, cols;
+  int wrap_indent;   ///< Cells before a wrapped line's text (the '+' of $markers)
+  bool wrapped[512]; ///< The row continues the one above (wrapped by the pager)
+  bool emit;         ///< Send them to the terminal (OSC 8)
+};
+
+/// Screen area whose URLs become links at the next refresh (rows == 0: none)
+static struct LinkArea HyperlinkArea = { 0 };
+/// The area as it is on the screen now, for mutt_hyperlink_at()
+static struct LinkArea HyperlinkShown = { 0 };
+
+/**
+ * mutt_hyperlinks_area - Make the URLs in an area of the screen clickable
+ * @param row  First screen row
+ * @param col  First screen column
+ * @param rows Number of rows
+ * @param cols Number of columns
+ * @param wrap_indent Cells before the text of a wrapped line, e.g. 1 for $markers' '+'
+ * @param wrapped     For each row: it continues the row above (the pager wrapped it); may be NULL
+ * @param emit        Send them to the terminal; else only mutt_hyperlink_at() finds them
+ *
+ * After the next refresh, the URLs shown in the area are sent again as OSC 8
+ * hyperlinks, so the terminal can open them (rextty's gx, ctrl+click).
+ */
+void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent,
+                          const bool *wrapped, bool emit)
+{
+  // Only what's on the screen
+  if ((row < 0) || (col < 0) || (row >= LINES) || (col >= COLS))
+    rows = 0;
+  rows = MIN(rows, LINES - row);
+  cols = MIN(cols, COLS - col);
+  memset(HyperlinkArea.wrapped, 0, sizeof(HyperlinkArea.wrapped));
+  for (int i = 0; wrapped && (i < rows) && (i < (int) countof(HyperlinkArea.wrapped)); i++)
+    HyperlinkArea.wrapped[i] = wrapped[i];
+  HyperlinkArea.wrap_indent = wrap_indent;
+  HyperlinkArea.row = row;
+  HyperlinkArea.col = col;
+  HyperlinkArea.rows = rows;
+  HyperlinkArea.cols = cols;
+  HyperlinkArea.emit = emit;
+}
+
+/**
+ * hyperlink_color_sgr - Add the SGR parameters of a colour
+ * @param buf   Buffer for the SGR parameters
+ * @param color Curses colour: -1 default, 0-255 palette, else 0xRRGGBB
+ * @param base  30 for the foreground, 40 for the background
+ */
+static void hyperlink_color_sgr(struct Buffer *buf, int color, int base)
+{
+  if (color < 0)
+    buf_add_printf(buf, ";%d", base + 9);
+  else if (color < 8)
+    buf_add_printf(buf, ";%d", base + color);
+  else if (color < 16)
+    buf_add_printf(buf, ";%d", base + 60 + color - 8);
+  else if (color < 256)
+    buf_add_printf(buf, ";%d;5;%d", base + 8, color);
+  else
+    buf_add_printf(buf, ";%d;2;%d;%d;%d", base + 8, (color >> 16) & 0xff,
+                   (color >> 8) & 0xff, color & 0xff);
+}
+
+/**
+ * hyperlink_cell_sgr - Write a screen cell's attributes as an SGR sequence
+ * @param buf Buffer for the sequence
+ * @param cc  Cell, as curses holds it
+ */
+static void hyperlink_cell_sgr(struct Buffer *buf, const cchar_t *cc)
+{
+  wchar_t wch[CCHARW_MAX + 1] = { 0 };
+  attr_t attrs = 0;
+  short pair_short = 0;
+  int pair = 0;
+  getcchar(cc, wch, &attrs, &pair_short, &pair);
+  if (pair == 0)
+    pair = pair_short;
+
+  buf_addstr(buf, "\033[0");
+  if (attrs & A_BOLD)
+    buf_addstr(buf, ";1");
+  if (attrs & A_DIM)
+    buf_addstr(buf, ";2");
+#ifdef A_ITALIC
+  if (attrs & A_ITALIC)
+    buf_addstr(buf, ";3");
+#endif
+  if (attrs & A_UNDERLINE)
+    buf_addstr(buf, ";4");
+  if (attrs & A_REVERSE)
+    buf_addstr(buf, ";7");
+
+  int fg = -1, bg = -1;
+  if (pair > 0)
+    extended_pair_content(pair, &fg, &bg);
+  hyperlink_color_sgr(buf, fg, 30);
+  hyperlink_color_sgr(buf, bg, 40);
+  buf_addch(buf, 'm');
+}
+
+/**
+ * hyperlink_url_len - Length of the URL at the start of some text
+ * @param text Text, one char per screen cell (non-ASCII cells are '\x01')
+ * @retval num Length of the URL, 0 if there is none
+ */
+static int hyperlink_trim(const char *url, int len);
+static bool hyperlink_url_ok(const char *url);
+
+static int hyperlink_url_len(const char *text)
+{
+  static const char *schemes[] = { "https://", "http://", "mailto:", NULL };
+  const char **scheme = schemes;
+  for (; *scheme; scheme++)
+    if (mutt_istr_startswith(text, *scheme))
+      break;
+  if (!*scheme)
+    return 0;
+
+  int len = 0;
+  while ((text[len] > ' ') && (text[len] < 0x7f) && !strchr("<>\"'`{}|\\^", text[len]))
+    len++;
+  // Followed by a character that isn't ASCII ("https://bаnk..." with a Cyrillic
+  // 'а'): the link would be only a part of what's shown.  None.
+  if (text[len] == '\x01')
+    return 0;
+  len = hyperlink_trim(text, len);
+  return (len > (int) mutt_str_len(*scheme)) ? len : 0;
+}
+
+/**
+ * hyperlink_trim - Length of a URL without what follows it in the text
+ * @param url URL, as found in the text
+ * @param len Its length
+ * @retval num Length without the punctuation that ends a sentence, the bracket
+ *             around it, or w3m's "[1]" after a link's text
+ */
+static int hyperlink_trim(const char *url, int len)
+{
+  for (bool more = true; more;)
+  {
+    more = false;
+    // "[12]": w3m's number of the link (its target is in the list at the end)
+    if ((len > 2) && (url[len - 1] == ']'))
+    {
+      int i = len - 2;
+      while ((i > 0) && isdigit((unsigned char) url[i]))
+        i--;
+      if ((i < len - 2) && (url[i] == '['))
+      {
+        len = i;
+        more = true;
+      }
+    }
+    while ((len > 0) && strchr(".,;:!?)]", url[len - 1]))
+    {
+      // A closing bracket that opened in the URL is part of it: ".../Python_(language)"
+      const char close = url[len - 1];
+      if ((close == ')') || (close == ']'))
+      {
+        const char open = (close == ')') ? '(' : '[';
+        int depth = 0;
+        for (int i = 0; i < len; i++)
+          depth += (url[i] == open) - (url[i] == close);
+        if (depth >= 0)
+          break;
+      }
+      len--;
+      more = true;
+    }
+  }
+  return len;
+}
+
+/**
+ * hyperlink_url_ok - Can a URL be a link?
+ * @param url URL
+ * @retval false It names a user before its host, "https://bank.example@evil.example/":
+ *               what it opens isn't what it seems to
+ */
+static bool hyperlink_url_ok(const char *url)
+{
+  const char *auth = strstr(url, "://");
+  if (!auth)
+    return true; // mailto:
+  auth += 3;
+  const size_t alen = strcspn(auth, "/?#");
+  return !memchr(auth, '@', alen);
+}
+
+/**
+ * area_text - The text of an area of the screen, one char per cell
+ * @param a Area
+ * @retval ptr Rows of a->cols chars, each ended by a NUL; non-ASCII cells are '\x01'
+ */
+static char *area_text(const struct LinkArea *a)
+{
+  char *text = mutt_mem_calloc(a->rows, a->cols + 1);
+  for (int y = 0; y < a->rows; y++)
+  {
+    char *line = text + (y * (a->cols + 1));
+    for (int x = 0; x < a->cols; x++)
+    {
+      cchar_t cc = { 0 };
+      wchar_t wch[CCHARW_MAX + 1] = { 0 };
+      attr_t attrs = 0;
+      short pair = 0;
+      if (mvwin_wch(stdscr, a->row + y, a->col + x, &cc) == OK)
+        getcchar(&cc, wch, &attrs, &pair, NULL);
+      line[x] = ((wch[0] > ' ') && (wch[0] < 0x7f)) ? (char) wch[0] : ((wch[0] == ' ') ? ' ' : '\x01');
+    }
+  }
+  return text;
+}
+
+/**
+ * struct AreaLink - A link found in an area
+ */
+struct AreaLink
+{
+  int row, col;  ///< Where it starts
+  int last_row;  ///< Row where it ends
+  int last_end;  ///< Column after its end, on last_row
+};
+
+/**
+ * area_next_link - Find the next link in an area
+ * @param[in]     a    Area
+ * @param[in]     text Its text, see area_text()
+ * @param[in,out] cell Cell to look from (row * cols + col); then, the cell after the link
+ * @param[out]    url  The link's URL
+ * @param[out]    al   Where it is
+ * @retval true One was found
+ *
+ * Ctrl+click (OSC 8) and gx open the same links: those found here.
+ */
+static bool area_next_link(const struct LinkArea *a, const char *text, int *cell,
+                           struct Buffer *url, struct AreaLink *al)
+{
+  const int rows = a->rows;
+  const int cols = a->cols;
+  const int indent = a->wrap_indent;
+  // Walk the area's cells in reading order: cell = y * cols + x
+  for (; *cell < rows * cols; (*cell)++)
+  {
+    const int y = *cell / cols;
+    const int x = *cell % cols;
+    const char *line = text + (y * (cols + 1));
+    if ((x > 0) && isalnum((unsigned char) line[x - 1]))
+      continue;
+    const int len = hyperlink_url_len(line + x);
+    if (len == 0)
+      continue;
+
+    // The URL, and the rows the pager wrapped it onto
+    buf_reset(url);
+    buf_addstr_n(url, line + x, len);
+    int last_row = y;
+    int last_end = x + len; // end column on last_row
+    // Only onto rows the pager wrapped: a line of its own isn't part of the URL
+    while ((last_end == cols) && (last_row + 1 < rows) &&
+           (last_row + 1 < (int) countof(a->wrapped)) && a->wrapped[last_row + 1])
+    {
+      const char *next = text + ((last_row + 1) * (cols + 1));
+      int more = indent;
+      while ((more < cols) && (next[more] > ' ') && (next[more] < 0x7f) &&
+             !strchr("<>\"'`{}|\\^", next[more]))
+      {
+        more++;
+      }
+      if (more == indent)
+        break;
+      buf_addstr_n(url, next + indent, more - indent);
+      last_row++;
+      last_end = more;
+    }
+    if (last_row > y)
+    {
+      // Its end, without what follows it, as on one row
+      const int cut = (int) buf_len(url) - hyperlink_trim(buf_string(url), (int) buf_len(url));
+      if ((cut > 0) && (cut < last_end - indent))
+      {
+        last_end -= cut;
+        const size_t n = buf_len(url) - cut;
+        buf_seek(url, n);
+        url->data[n] = '\0';
+      }
+    }
+
+    *cell = (last_row * cols) + last_end; // go on after it
+    if (!hyperlink_url_ok(buf_string(url)))
+    {
+      (*cell)--; // (the loop's step)
+      continue;
+    }
+    al->row = y;
+    al->col = x;
+    al->last_row = last_row;
+    al->last_end = last_end;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * mutt_hyperlinks_flush - Send the URLs of the hyperlink area as OSC 8 links
+ *
+ * Call it right after a refresh. Each link's cells are written again, as they
+ * are on screen, between OSC 8 sequences; DECSC/DECRC keep the cursor and the
+ * attributes where curses left them, so curses' idea of the screen still holds.
+ * A URL that reaches the area's right edge carries on at the start of the next
+ * row, as the pager wraps it.
+ */
+void mutt_hyperlinks_flush(void)
+{
+  if (HyperlinkArea.rows <= 0)
+    return;
+
+  HyperlinkShown = HyperlinkArea;
+  const struct LinkArea *a = &HyperlinkShown;
+  HyperlinkArea.rows = 0;
+  if ((a->cols <= 0) || (a->cols > 1024))
+  {
+    HyperlinkShown.rows = 0;
+    return;
+  }
+  if (!a->emit)
+    return;
+
+  char *text = area_text(a);
+  struct Buffer *out = buf_pool_get();
+  struct Buffer *url = buf_pool_get();
+  struct AreaLink al = { 0 };
+  int id = 0;
+  for (int cell = 0; area_next_link(a, text, &cell, url, &al);)
+  {
+    // Write the cells again, inside the link
+    id++;
+    buf_reset(out);
+    buf_printf(out, "\0337\033]8;id=neomutt%d;%s\033\\", id, buf_string(url));
+    for (int r = al.row; r <= al.last_row; r++)
+    {
+      const int from = (r == al.row) ? al.col : a->wrap_indent;
+      const int to = (r == al.last_row) ? al.last_end : a->cols;
+      buf_add_printf(out, "\033[%d;%dH", a->row + r + 1, a->col + from + 1);
+      for (int c = from; c < to; c++)
+      {
+        cchar_t cc = { 0 };
+        if (mvwin_wch(stdscr, a->row + r, a->col + c, &cc) == OK)
+          hyperlink_cell_sgr(out, &cc);
+        buf_addch(out, text[r * (a->cols + 1) + c]);
+      }
+    }
+    buf_addstr(out, "\033]8;;\033\\\0338");
+    fputs(buf_string(out), stdout);
+  }
+  fflush(stdout);
+  buf_pool_release(&out);
+  buf_pool_release(&url);
+  FREE(&text);
+}
+
+/**
+ * mutt_hyperlink_at - The link at a place on the screen
+ * @param[in]  row Screen row
+ * @param[in]  col Screen column
+ * @param[out] url Its URL
+ * @retval true There's one
+ *
+ * The same links Ctrl+click opens: a link's target is what's shown, and only
+ * http, https or mailto.  See hyperlink_url_len(), hyperlink_url_ok().
+ */
+bool mutt_hyperlink_at(int row, int col, struct Buffer *url)
+{
+  const struct LinkArea *a = &HyperlinkShown;
+  if ((a->rows <= 0) || (a->cols <= 0) || (a->cols > 1024) || !url)
+    return false;
+  const int y = row - a->row;
+  const int x = col - a->col;
+  if ((y < 0) || (y >= a->rows) || (x < 0) || (x >= a->cols))
+    return false;
+
+  char *text = area_text(a);
+  struct AreaLink al = { 0 };
+  bool found = false;
+  for (int cell = 0; !found && area_next_link(a, text, &cell, url, &al);)
+  {
+    if ((y < al.row) || (y > al.last_row))
+      continue;
+    const int from = (y == al.row) ? al.col : a->wrap_indent;
+    const int to = (y == al.last_row) ? al.last_end : a->cols;
+    found = (x >= from) && (x < to);
+  }
+  FREE(&text);
+  if (!found)
+    buf_reset(url);
+  return found;
+}
+
+/**
+ * mutt_clipboard_copy - Put some text on the terminal's clipboard (OSC 52)
+ * @param text Text to copy
+ */
+void mutt_clipboard_copy(const char *text)
+{
+  if (!text)
+    return;
+
+  const size_t len = mutt_str_len(text);
+  const size_t enc_len = ((len + 2) / 3) * 4 + 1;
+  char *enc = mutt_mem_malloc(enc_len);
+  mutt_b64_encode(text, len, enc, enc_len);
+  fprintf(stdout, "\033]52;c;%s\033\\", enc);
+  fflush(stdout);
+  FREE(&enc);
 }

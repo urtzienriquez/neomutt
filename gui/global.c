@@ -166,6 +166,16 @@ static int op_view_keycodes(struct MuttWindow *win, const struct KeyEvent *event
   return FR_SUCCESS;
 }
 
+/**
+ * op_window_none - No panel that way, here - Implements ::global_function_t - @ingroup global_function_api
+ *
+ * The screens with panels (the list, the reader) go to them before this.
+ */
+static int op_window_none(struct MuttWindow *win, const struct KeyEvent *event)
+{
+  return FR_NO_ACTION;
+}
+
 // -----------------------------------------------------------------------------
 
 /**
@@ -181,6 +191,10 @@ static const struct GlobalFunction GlobalFunctions[] = {
   { OP_GGL_RUN_SHELL_COMMAND,   op_run_shell_command },
   { OP_GGL_SHOW_VERSION,        op_show_version },
   { OP_GGL_VIEW_KEYCODES,       op_view_keycodes },
+  { OP_GGL_WINDOW_DOWN,         op_window_none },
+  { OP_GGL_WINDOW_LEFT,         op_window_none },
+  { OP_GGL_WINDOW_RIGHT,        op_window_none },
+  { OP_GGL_WINDOW_UP,           op_window_none },
   { 0, NULL },
   // clang-format on
 };

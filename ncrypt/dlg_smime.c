@@ -234,7 +234,12 @@ struct SmimeKey *dlg_smime(struct SmimeKey *keys, const char *query)
     event = km_dokey(mod_data->menu_smime, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op < 0)
+    if (op == OP_ABORT) // Esc: close, as '-'
+    {
+      op = OP_GDL_EXIT;
+      event.op = op;
+    }
+    else if (op < 0)
       continue;
     if (op == OP_NULL)
     {

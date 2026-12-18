@@ -121,6 +121,9 @@ struct Mapping *keymap_get_key_names(void)
   return KeyNames;
 }
 
+/// Changes whenever a key is bound or unbound, for whoever keeps what keys do
+unsigned int KeymapGeneration = 0;
+
 /**
  * keymap_alloc - Allocate space for a sequence of keys
  * @param len  Number of keys
@@ -130,6 +133,7 @@ struct Mapping *keymap_get_key_names(void)
 struct Keymap *keymap_alloc(size_t len, keycode_t *keys)
 {
   struct Keymap *km = MUTT_MEM_CALLOC(1, struct Keymap);
+  KeymapGeneration++;
 
   km->len = len;
   km->keys = MUTT_MEM_CALLOC(len, keycode_t);
@@ -148,6 +152,7 @@ void keymap_free(struct Keymap **pptr)
     return;
 
   struct Keymap *km = *pptr;
+  KeymapGeneration++;
   FREE(&km->macro);
   FREE(&km->desc);
   FREE(&km->keys);
@@ -383,4 +388,67 @@ size_t parse_keys(const char *str, keycode_t *d, size_t max)
   }
 
   return max - len;
+}
+
+/**
+ * keymap_pretty_key - Write a key sequence as people name it: Ctrl-d, Alt-x, Enter
+ * @param in  Key sequence, as keymap_expand_key() writes it, e.g. "<Esc>d", "^D"
+ * @param out Buffer for the name
+ */
+void keymap_pretty_key(const char *in, struct Buffer *out)
+{
+  static const char *names[][2] = {
+    { "<Down>", "↓" },       { "<Up>", "↑" },          { "<Left>", "←" },
+    { "<Right>", "→" },      { "<Enter>", "Enter" },   { "<Return>", "Enter" },
+    { "<KeypadEnter>", "Enter" }, { "<Space>", "Space" }, { "<Tab>", "Tab" },
+    { "<Dollar>", "$" },     { "<Backslash>", "\\" },  { "<BackSpace>", "Backspace" },
+    { "<PageDown>", "PgDn" }, { "<PageUp>", "PgUp" },  { "<Home>", "Home" },
+    { "<End>", "End" },      { "<Delete>", "Del" },    { "<Insert>", "Ins" },
+    { "<Less>", "<" },       { "<Greater>", ">" },     { "<Hash>", "#" },
+    { "<Semicolon>", ";" },  { "<Quote>", "\"" },     { "<Apostrophe>", "'" },
+  };
+
+  buf_reset(out);
+  while (*in)
+  {
+    if (mutt_str_startswith(in, "<Esc>") && in[5])
+    {
+      buf_addstr(out, "Alt-");
+      in += 5;
+      continue;
+    }
+    if ((in[0] == '^') && in[1])
+    {
+      buf_add_printf(out, "Ctrl-%c", tolower((unsigned char) in[1]));
+      in += 2;
+      if (*in) // a key after it: "Ctrl-w k", as Vim writes it
+        buf_addch(out, ' ');
+      continue;
+    }
+    if (in[0] == '<')
+    {
+      bool found = false;
+      for (size_t i = 0; i < countof(names); i++)
+      {
+        size_t len = mutt_str_startswith(in, names[i][0]);
+        if (len)
+        {
+          buf_addstr(out, names[i][1]);
+          in += len;
+          found = true;
+          break;
+        }
+      }
+      if (found)
+        continue;
+      const char *end = strchr(in, '>');
+      if (end)
+      {
+        buf_addstr_n(out, in + 1, end - in - 1); // <F5> -> F5
+        in = end + 1;
+        continue;
+      }
+    }
+    buf_addch(out, *in++);
+  }
 }

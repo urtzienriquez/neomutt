@@ -263,8 +263,17 @@ bool mutt_mailbox_list(void)
     if (!m->has_new || (have_unnotified && m->notified))
       continue;
 
-    buf_strcpy(path, mailbox_path(m));
-    pretty_mailbox(path);
+    if (m->name) // its name, as the sidebar shows it: "Sent", not "=/Sent"
+    {
+      buf_strcpy(path, mutt_str_skip_whitespace(m->name));
+      mutt_str_remove_trailing_ws(path->data);
+      buf_fix_dptr(path);
+    }
+    else
+    {
+      buf_strcpy(path, mailbox_path(m));
+      pretty_mailbox(path);
+    }
 
     if (any_new)
     {

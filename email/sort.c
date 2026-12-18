@@ -96,7 +96,11 @@ static int email_sort_size(const struct Email *a, const struct Email *b, bool re
  */
 static int email_sort_date(const struct Email *a, const struct Email *b, bool reverse)
 {
-  int result = mutt_numeric_cmp(a->date_sent, b->date_sent);
+  // Not later than it arrived: a date in the future, which anyone can write,
+  // doesn't keep a message (or its thread) on top
+  const time_t da = (a->received && (a->received < a->date_sent)) ? a->received : a->date_sent;
+  const time_t db = (b->received && (b->received < b->date_sent)) ? b->received : b->date_sent;
+  int result = mutt_numeric_cmp(da, db);
   return reverse ? -result : result;
 }
 

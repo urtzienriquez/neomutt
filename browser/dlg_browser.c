@@ -105,6 +105,7 @@
 #include "nntp/mdata.h" // IWYU pragma: keep
 #include "private_data.h"
 #include "sort.h"
+#include "sidebar/sort.h"
 
 /// Help Bar for the File/Dir/Mailbox browser dialog
 static const struct Mapping FolderHelp[] = {
@@ -458,7 +459,10 @@ int examine_mailboxes(struct Mailbox *m, struct Menu *menu, struct BrowserState 
     }
     ARRAY_FREE(&ma); // Clean up the ARRAY, but not the Mailboxes
   }
-  browser_sort(state);
+  // The same order as the sidebar: as configured, unless the sidebar sorts
+  const enum EmailSortType c_sidebar_sort = cs_subset_sort(NeoMutt->sub, "sidebar_sort");
+  if ((c_sidebar_sort & SORT_MASK) != SB_SORT_UNSORTED)
+    browser_sort(state);
 
   buf_pool_release(&mailbox);
   buf_pool_release(&md);
@@ -590,8 +594,12 @@ void init_menu(struct BrowserState *state, struct Menu *menu, struct Mailbox *m,
   {
     if (state->is_mailbox_list)
     {
-      snprintf(title, sizeof(title), _("Mailboxes [%d]"),
-               mutt_mailbox_check(m, MUTT_MAILBOX_CHECK_NONE));
+      // As the other screens: plain words, what matters
+      const int new_mail = mutt_mailbox_check(m, MUTT_MAILBOX_CHECK_NONE);
+      if (new_mail > 0)
+        snprintf(title, sizeof(title), _("  Mailboxes    %d with new mail  "), new_mail);
+      else
+        snprintf(title, sizeof(title), _("  Mailboxes  "));
     }
     else
     {
@@ -607,8 +615,11 @@ void init_menu(struct BrowserState *state, struct Menu *menu, struct Mailbox *m,
       }
       else
       {
-        snprintf(title, sizeof(title), _("Directory [%s], Limit: %s"), buf_string(path),
-                 NONULL(c_browser_limit ? c_browser_limit->pattern : NULL));
+        if (c_browser_limit && c_browser_limit->pattern)
+          snprintf(title, sizeof(title), _("  %s    filter: %s  "), buf_string(path),
+                   c_browser_limit->pattern);
+        else
+          snprintf(title, sizeof(title), "  %s  ", buf_string(path));
       }
       buf_pool_release(&path);
     }
@@ -1091,7 +1102,12 @@ void dlg_browser(struct Buffer *file, SelectFileFlags flags, struct Mailbox *m,
     event = km_dokey(mod_data->menu_browser, GETCH_NONE);
     op = event.op;
     mutt_debug(LL_DEBUG1, "Got op %s (%d)\n", opcodes_get_name(op), op);
-    if (op < 0)
+    if (op == OP_ABORT) // Esc: close, as '-'
+    {
+      op = OP_GDL_EXIT;
+      event.op = op;
+    }
+    else if (op < 0)
       continue;
     if (op == OP_NULL)
     {

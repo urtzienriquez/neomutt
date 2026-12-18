@@ -491,13 +491,15 @@ enum DokeyState
  * @param key_len Number of entered keys
  * @param flags   Flags, e.g. #GETCH_NO_FEEDBACK
  */
-static void key_progress_notify(const struct MenuDefinition *md, int count,
-                                const keycode_t *keys, int key_len, GetChFlags flags)
+static void key_progress_notify2(const struct MenuDefinition *md, int count,
+                                 const keycode_t *keys, int key_len,
+                                 GetChFlags flags, bool stalled)
 {
   if (flags & GETCH_NO_FEEDBACK)
     return;
 
   struct EventKeyProgress ev_k = { 0 };
+  ev_k.stalled = stalled;
   ev_k.md = md;
   ev_k.count = count;
   ev_k.key_len = MAX(0, MIN(key_len, KEY_SEQ_MAX_LEN));
@@ -508,6 +510,47 @@ static void key_progress_notify(const struct MenuDefinition *md, int count,
   }
 
   notify_send(NeoMutt->notify, NT_KEY, NT_KEY_PROGRESS, &ev_k);
+}
+
+/**
+ * key_progress_notify - Send key matching progress notification
+ * @param md      Menu Definition
+ * @param count   Parsed count prefix
+ * @param keys    Entered keys
+ * @param key_len Number of entered keys
+ * @param flags   Flags, e.g. #GETCH_NO_FEEDBACK
+ */
+static void key_progress_notify(const struct MenuDefinition *md, int count,
+                                const keycode_t *keys, int key_len, GetChFlags flags)
+{
+  key_progress_notify2(md, count, keys, key_len, flags, false);
+}
+
+/// :q asked to quit: 1 save and quit, 2 quit without saving, see km_request_quit()
+static int QuitRequested = 0;
+
+/**
+ * km_request_quit - Leave every screen and quit, as :q does
+ * @param save true: save changes (:q), false: don't (:q!)
+ *
+ * Each screen gets "back" (its <exit>) until the list, which gets <quit> (or
+ * <exit>, without saving).  Questions on the way (save the draft?) still ask.
+ */
+void km_request_quit(bool save)
+{
+  QuitRequested = save ? 1 : 2;
+}
+
+/// The menu whose keys were last read, see km_current_menu()
+static const struct MenuDefinition *CurrentMenu = NULL;
+
+/**
+ * km_current_menu - The menu whose keys are being read
+ * @retval ptr Menu Definition, e.g. the index's
+ */
+const struct MenuDefinition *km_current_menu(void)
+{
+  return CurrentMenu;
 }
 
 /**
@@ -533,6 +576,31 @@ struct KeyEvent km_dokey(const struct MenuDefinition *md, GetChFlags flags)
   if (!md)
     return event;
 
+  // The key hints follow the screen
+  if ((md != CurrentMenu) && !(flags & GETCH_NO_FEEDBACK))
+  {
+    CurrentMenu = md;
+    struct MuttWindow *win_msg = msgwin_get_window();
+    if (win_msg)
+    {
+      win_msg->actions |= WA_REPAINT;
+      window_redraw(NULL);
+    }
+  }
+
+  // :q: leave this screen, or quit from the list
+  if (QuitRequested && (md->id != MENU_EDITOR))
+  {
+    if (md->id != MENU_INDEX)
+      return (struct KeyEvent) { 0, OP_GDL_EXIT, 0 };
+    const int op = (QuitRequested == 1) ? OP_GDL_QUIT : OP_GDL_EXIT;
+    QuitRequested = 0;
+    return (struct KeyEvent) { 0, op, 0 };
+  }
+
+  const bool c_which_key = cs_subset_bool(NeoMutt->sub, "which_key");
+  bool which_key_shown = false;
+
   for (int n = 0; n < MaxKeyLoop; n++)
   {
     const int timeout_ms = (state == DKS_START) ? c_key_timeout_idle : c_key_timeout_progress;
@@ -543,6 +611,19 @@ struct KeyEvent km_dokey(const struct MenuDefinition *md, GetChFlags flags)
     {
       if (event.op == OP_TIMEOUT)
       {
+        // A prefix (g, z, ...) then a pause: show what can follow, and wait for it
+        if ((state == DKS_NEED_MORE) && !pending_exact && c_which_key &&
+            !(flags & GETCH_NO_FEEDBACK))
+        {
+          if (!which_key_shown)
+          {
+            which_key_shown = true;
+            key_progress_notify2(md, count, keys, key_len, flags, true);
+          }
+          n--; // waiting isn't looping
+          continue;
+        }
+
         if ((state == DKS_NEED_MORE) && pending_exact)
         {
           if (pending_exact->op != OP_MACRO)
@@ -640,6 +721,21 @@ struct KeyEvent km_dokey(const struct MenuDefinition *md, GetChFlags flags)
       return (struct KeyEvent) { event.ch, OP_NULL, 0 };
     }
 
+    // Esc after a prefix cancels it, quietly
+    if ((state == DKS_NEED_MORE) && (key_len > 0) && (event.ch == '\033'))
+    {
+      struct KeymapMatchArray esc_kma = ARRAY_HEAD_INITIALIZER;
+      keys[key_len] = event.ch;
+      const KeyGatherFlags esc_kgf = gather_functions(md, keys, key_len + 1, &esc_kma);
+      ARRAY_FREE(&esc_kma);
+      keys[key_len] = 0;
+      if (esc_kgf == KEY_GATHER_NO_MATCH)
+      {
+        key_progress_notify(md, 0, NULL, 0, flags);
+        return (struct KeyEvent) { 0, OP_TIMEOUT, 0 };
+      }
+    }
+
     keys[key_len] = event.ch;
     key_len++;
 
@@ -698,6 +794,14 @@ struct KeyEvent km_dokey(const struct MenuDefinition *md, GetChFlags flags)
     if (has_exact && pending_exact)
     {
       struct Keymap *map = pending_exact;
+
+      // Bound to <noop>: nothing, not even "Key is not bound"
+      if ((map->op == OP_NULL) && (md->id != MENU_EDITOR))
+      {
+        key_progress_notify(md, 0, NULL, 0, flags);
+        ARRAY_FREE(&kma);
+        return (struct KeyEvent) { 0, OP_TIMEOUT, 0 };
+      }
 
       if (map->op != OP_MACRO)
       {

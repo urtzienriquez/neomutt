@@ -154,6 +154,7 @@ enum ExpandoDataEmail
   ED_EMA_STRF_RECV_LOCAL,      ///< Email.received
   ED_EMA_TAGS,                 ///< Email.tags
   ED_EMA_TAGS_TRANSFORMED,     ///< Email.tags, driver_tags_get_transformed()
+  ED_EMA_THREAD_AUTHORS,       ///< Email.thread, Envelope.from
   ED_EMA_THREAD_COUNT,         ///< Email, mutt_messages_in_thread()
   ED_EMA_THREAD_HIDDEN_COUNT,  ///< Email.collapsed, Email.num_hidden, ...
   ED_EMA_THREAD_NUMBER,        ///< Email, mutt_messages_in_thread()

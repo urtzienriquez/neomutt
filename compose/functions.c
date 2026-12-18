@@ -199,8 +199,8 @@ static const struct MenuOpSeq ComposeDefaultBindings[] = { /* map: compose */
   { OP_ATT_GROUP_ALTERNATIVES,             "&" },
   { OP_ATT_GROUP_MULTILINGUAL,             "^" },
   { OP_ATT_GROUP_RELATED,                  "%" },
-  { OP_ATT_MOVE_ATTACHMENT_DOWN,           "+" },
-  { OP_ATT_MOVE_ATTACHMENT_UP,             "-" },
+  { OP_ATT_MOVE_ATTACHMENT_DOWN,           "J" },
+  { OP_ATT_MOVE_ATTACHMENT_UP,             "K" },
   { OP_ATS_SAVE_ATTACHMENT,                "C" },
   { OP_ATT_TOGGLE_DISPOSITION,             "\004" },           // <Ctrl-D>
   { OP_ATT_TOGGLE_UNLINK,                  "u" },

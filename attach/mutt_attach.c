@@ -399,6 +399,86 @@ static int wait_interactive_filter(pid_t pid)
 }
 
 /**
+ * view_in_background - Start a viewer with a window of its own, and don't wait for it
+ * @param cmd      Command, from mailcap
+ * @param tempfile The attachment's file: removed when the viewer closes
+ * @param keep     Keep the file after (mailcap's x-neomutt-keep)
+ * @retval true Started
+ *
+ * The viewer runs on its own, apart from NeoMutt (which may even quit): a shell
+ * runs it, then removes the file.
+ */
+static bool view_in_background(const char *cmd, const char *tempfile, bool keep)
+{
+  // It runs in the background anyway: a trailing "&" would remove the file
+  // before the viewer has read it
+  struct Buffer *command = buf_pool_get();
+  buf_strcpy(command, cmd);
+  for (size_t n = buf_len(command); n > 0;)
+  {
+    const char c = command->data[n - 1];
+    if ((c != ' ') && (c != '\t') && (c != '&'))
+      break;
+    if ((c == '&') && (n > 1) && (command->data[n - 2] == '&'))
+      break; // "&&" at the end: leave it, the shell will say what's wrong
+    command->data[--n] = '\0';
+    command->dptr = command->data + n;
+  }
+
+  struct Buffer *quoted = buf_pool_get();
+  struct Buffer *script = buf_pool_get();
+  buf_quote_filename(quoted, tempfile, true);
+  // On a line of its own: a "#" in the command can't comment out the rest
+  if (keep)
+    buf_printf(script, "(%s\n) </dev/null >/dev/null 2>&1", buf_string(command));
+  else
+    buf_printf(script, "(%s\n) </dev/null >/dev/null 2>&1; rm -f -- %s",
+               buf_string(command), buf_string(quoted));
+
+  long max_fd = sysconf(_SC_OPEN_MAX);
+  if ((max_fd < 0) || (max_fd > 65536))
+    max_fd = 65536;
+
+  bool ok = false;
+  pid_t pid = fork();
+  if (pid == 0)
+  {
+    // Its own session, so it neither gets NeoMutt's signals nor stops with it
+    setsid();
+    mutt_sig_reset_child_signals();
+    const pid_t viewer = fork();
+    if (viewer == 0)
+    {
+      int fd = open("/dev/null", O_RDWR);
+      if (fd >= 0)
+      {
+        dup2(fd, STDIN_FILENO);
+        dup2(fd, STDOUT_FILENO);
+        dup2(fd, STDERR_FILENO);
+      }
+      // Nothing of NeoMutt's stays open in it: mailboxes, caches, logs
+      for (int i = STDERR_FILENO + 1; i < max_fd; i++)
+        close(i);
+      execle(EXEC_SHELL, "sh", "-c", buf_string(script), NULL, NeoMutt->env);
+      _exit(127);
+    }
+    _exit((viewer > 0) ? 0 : 1);
+  }
+  else if (pid > 0)
+  {
+    int status = 0;
+    // The middle one, at once: no zombie
+    if (waitpid(pid, &status, 0) == pid)
+      ok = WIFEXITED(status) && (WEXITSTATUS(status) == 0);
+  }
+
+  buf_pool_release(&command);
+  buf_pool_release(&quoted);
+  buf_pool_release(&script);
+  return ok;
+}
+
+/**
  * mutt_view_attachment - View an attachment
  * @param fp     Source file stream. Can be NULL
  * @param b      The message body containing the attachment
@@ -428,6 +508,7 @@ int mutt_view_attachment(FILE *fp, struct Body *b, enum ViewAttachMode mode,
   struct MailcapEntry *entry = NULL;
   int rc = -1;
   bool has_tempfile = false;
+  bool background = false; // the viewer runs on its own, see view_in_background()
   bool unlink_pagerfile = false;
 
   bool is_message = mutt_is_message_type(b->type, b->subtype);
@@ -530,6 +611,20 @@ int mutt_view_attachment(FILE *fp, struct Body *b, enum ViewAttachMode mode,
     {
       buf_mktemp(pagerfile);
     }
+  }
+
+  // A viewer with a window of its own: start it, and carry on reading
+  const char *display = mutt_str_getenv("WAYLAND_DISPLAY");
+  if (!display)
+    display = mutt_str_getenv("DISPLAY");
+  if (use_mailcap && !use_pager && !use_pipe && !entry->needsterminal && display &&
+      cs_subset_bool(NeoMutt->sub, "attach_view_background") &&
+      view_in_background(buf_string(cmd), buf_string(tempfile), entry->xneomuttkeep))
+  {
+    background = true; // the shell removes the file
+    mutt_message(_("Opened %s"), b->filename ? b->filename : type);
+    rc = 0;
+    goto return_error;
   }
 
   if (use_mailcap)
@@ -705,7 +800,7 @@ int mutt_view_attachment(FILE *fp, struct Body *b, enum ViewAttachMode mode,
 
 return_error:
 
-  if (!entry || !entry->xneomuttkeep)
+  if ((!entry || !entry->xneomuttkeep) && !background)
   {
     if ((fp && !buf_is_empty(tempfile)) || has_tempfile)
     {

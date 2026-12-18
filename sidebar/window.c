@@ -254,6 +254,15 @@ static const struct AttrColor *calc_color(const struct Mailbox *m, bool current,
   ac_bg = merged_color_overlay(ac_bg, simple_color_get(MT_COLOR_SIDEBAR_BACKGROUND));
   ac = merged_color_overlay(ac_bg, ac);
 
+  // The sidebar's cursor is an arrow instead of a coloured line (see $sidebar_indicator_char)
+  const char *const c_indicator_char = cs_subset_string(NeoMutt->sub, "sidebar_indicator_char");
+  if (c_indicator_char && *c_indicator_char)
+  {
+    if (current)
+      ac = merged_color_overlay(ac, simple_color_get(MT_COLOR_SIDEBAR_INDICATOR));
+    return ac;
+  }
+
   if (current || highlight)
   {
     int color;
@@ -812,6 +821,18 @@ int sb_repaint(struct MuttWindow *win)
       mutt_window_move(win, row, col);
       mutt_curses_set_color(entry->color);
       mutt_window_printf(win, "%s", entry->display);
+
+      // The sidebar's cursor (Ctrl-n, Ctrl-p): an arrow, in the first column
+      const char *const c_indicator_char = cs_subset_string(NeoMutt->sub, "sidebar_indicator_char");
+      const int cursor = (wdata->hil_index >= 0) ? wdata->hil_index : wdata->opn_index;
+      if ((ARRAY_FOREACH_IDX_sbep == cursor) && c_indicator_char && *c_indicator_char)
+      {
+        const struct AttrColor *ac = merged_color_overlay(entry->color,
+                                                          simple_color_get(MT_COLOR_SIDEBAR_HIGHLIGHT));
+        mutt_window_move(win, row, col);
+        mutt_curses_set_color(ac);
+        mutt_window_printf(win, "%s", c_indicator_char);
+      }
       mutt_refresh();
       row++;
     }

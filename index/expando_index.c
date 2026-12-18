@@ -301,6 +301,50 @@ static bool thread_is_old(struct Email *e)
 }
 
 /**
+ * thread_msg_date - When a message was sent, but not after it arrived
+ *
+ * A date in the future, which anyone can write, doesn't keep a thread on top.
+ */
+static time_t thread_msg_date(const struct Email *e)
+{
+  return (e->received && (e->received < e->date_sent)) ? e->received : e->date_sent;
+}
+
+/**
+ * thread_date_email - The email whose date a row shows
+ * @param e Email of the row
+ * @retval ptr For a collapsed thread, its newest email; else @a e
+ *
+ * A collapsed thread is sorted by its latest message ($sort = last-date), so it
+ * shows that message's date, as webmail does.
+ */
+static const struct Email *thread_date_email(const struct Email *e)
+{
+  if (!e || !e->thread || !e->collapsed || (e->num_hidden < 2) || !mutt_using_threads())
+    return e;
+
+  const struct Email *newest = e;
+  const struct MuttThread *top = e->thread;
+  const struct MuttThread *t = top;
+  while (t)
+  {
+    if (t->message && (thread_msg_date(t->message) > thread_msg_date(newest)))
+      newest = t->message;
+    if (t->child)
+    {
+      t = t->child;
+      continue;
+    }
+    while ((t != top) && !t->next)
+      t = t->parent;
+    if (t == top)
+      break;
+    t = t->next;
+  }
+  return newest;
+}
+
+/**
  * index_email_date - Index: Sent/Received Local/Sender date and time
  * @param node   ExpandoNode containing the callback
  * @param e      Email
@@ -381,6 +425,10 @@ static long email_attachment_count(const struct ExpandoNode *node, void *data, M
   struct Email *e = efi->email;
   if (!e)
     return 0;
+
+  // Counted already: don't fetch the message again (on IMAP, a download)
+  if (e->attach_valid)
+    return e->attach_total;
 
   struct Mailbox *m = efi->mailbox;
 
@@ -539,7 +587,7 @@ static void email_date_format(const struct ExpandoNode *node, void *data,
                               MuttFormatFlags flags, struct Buffer *buf)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return;
 
@@ -556,7 +604,7 @@ static void email_date_format_local(const struct ExpandoNode *node, void *data,
                                     MuttFormatFlags flags, struct Buffer *buf)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return;
 
@@ -573,7 +621,7 @@ static long email_date_format_local_num(const struct ExpandoNode *node,
                                         void *data, MuttFormatFlags flags)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return 0;
 
@@ -586,7 +634,7 @@ static long email_date_format_local_num(const struct ExpandoNode *node,
 static long email_date_format_num(const struct ExpandoNode *node, void *data, MuttFormatFlags flags)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return 0;
 
@@ -600,7 +648,7 @@ static void email_date_strf(const struct ExpandoNode *node, void *data,
                             MuttFormatFlags flags, struct Buffer *buf)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return;
 
@@ -613,7 +661,7 @@ static void email_date_strf(const struct ExpandoNode *node, void *data,
 static long email_date_strf_num(const struct ExpandoNode *node, void *data, MuttFormatFlags flags)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return 0;
 
@@ -627,7 +675,7 @@ static void email_date_strf_local(const struct ExpandoNode *node, void *data,
                                   MuttFormatFlags flags, struct Buffer *buf)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return;
 
@@ -641,7 +689,7 @@ static long email_date_strf_local_num(const struct ExpandoNode *node,
                                       void *data, MuttFormatFlags flags)
 {
   const struct EmailFormatInfo *efi = data;
-  const struct Email *e = efi->email;
+  const struct Email *e = thread_date_email(efi->email);
   if (!e)
     return 0;
 
@@ -984,6 +1032,120 @@ static void email_tags_transformed(const struct ExpandoNode *node, void *data,
   if (flags & MUTT_FORMAT_INDEX)
     node_expando_set_color(node, MT_COLOR_INDEX_TAG);
   driver_tags_get_transformed_for(&e->tags, tag, buf);
+}
+
+/**
+ * thread_author_short_name - Short display name of an author, for a list of thread authors
+ * @param a      Address of the author
+ * @param buf    Buffer for the name
+ * @param buflen Length of the buffer
+ *
+ * "me" for the user, the first word of the real name otherwise ("Ana" for
+ * "Ana García"), or the mailbox's local part when there is no real name.
+ */
+static void thread_author_short_name(const struct Address *a, char *buf, size_t buflen)
+{
+  buf[0] = '\0';
+  if (!a)
+    return;
+  if (mutt_addr_is_user(a))
+  {
+    mutt_str_copy(buf, "me", buflen);
+    return;
+  }
+
+  // A name that looks like another address: the address instead
+  const bool misleads = mutt_addr_name_misleads(a);
+  const char *name = misleads ? NULL : buf_string(a->personal);
+  if (!name || !*name)
+    name = buf_string(a->mailbox);
+  if (!name)
+    return;
+
+  // "Doe, John" -> "John"
+  const char *comma = strchr(name, ',');
+  if (comma && !misleads && a->personal && !buf_is_empty(a->personal))
+    name = comma + 1;
+  while (*name == ' ' || *name == '"')
+    name++;
+
+  size_t len = strcspn(name, " ,@\"");
+  if (len >= buflen)
+    len = buflen - 1;
+  memcpy(buf, name, len);
+  buf[len] = '\0';
+}
+
+/**
+ * email_thread_authors - Index: Authors of a collapsed thread - Implements ::get_string_t - @ingroup expando_get_string_api
+ *
+ * On a collapsed thread, everyone who wrote in it ("Ana, John, me"), in thread
+ * order, each once. Anywhere else, the email's own sender, as %L shows it.
+ */
+static void email_thread_authors(const struct ExpandoNode *node, void *data,
+                                 MuttFormatFlags flags, struct Buffer *buf)
+{
+  const struct EmailFormatInfo *efi = data;
+  const struct Email *e = efi->email;
+  if (!e)
+    return;
+
+  if (flags & MUTT_FORMAT_INDEX)
+    node_expando_set_color(node, MT_COLOR_INDEX_AUTHOR);
+
+  const bool collapsed = mutt_using_threads() && e->collapsed && (e->num_hidden > 1);
+  if (!collapsed || !e->thread)
+  {
+    const struct Address *from = e->env ? TAILQ_FIRST(&e->env->from) : NULL;
+    if (mutt_addr_name_misleads(from) && !mutt_addr_is_user(from))
+    {
+      buf_strcpy(buf, buf_string(from->mailbox));
+      return;
+    }
+    char tmp[128] = { 0 };
+    make_from(e->env, tmp, sizeof(tmp), true, flags);
+    buf_strcpy(buf, tmp);
+    return;
+  }
+
+  enum { MAX_AUTHORS = 16, MAX_AUTHOR_LEN = 64 };
+  char names[MAX_AUTHORS][MAX_AUTHOR_LEN];
+  int name_count = 0;
+
+  // Walk the thread under this (collapsed) message, depth first
+  struct MuttThread *top = e->thread;
+  struct MuttThread *t = top;
+  while (t && (name_count < MAX_AUTHORS))
+  {
+    if (t->message && t->message->env)
+    {
+      char name[MAX_AUTHOR_LEN] = { 0 };
+      thread_author_short_name(TAILQ_FIRST(&t->message->env->from), name, sizeof(name));
+      bool seen = (name[0] == '\0');
+      for (int i = 0; !seen && (i < name_count); i++)
+        seen = mutt_istr_equal(names[i], name);
+      if (!seen)
+        mutt_str_copy(names[name_count++], name, MAX_AUTHOR_LEN);
+    }
+
+    if (t->child)
+    {
+      t = t->child;
+      continue;
+    }
+    while ((t != top) && !t->next)
+      t = t->parent;
+    if (t == top)
+      break;
+    t = t->next;
+  }
+
+  for (int i = 0; i < name_count; i++)
+  {
+    if (i > 0)
+      buf_addstr(buf, ", ");
+    buf_addstr(buf, names[i]);
+  }
 }
 
 /**
@@ -1709,6 +1871,7 @@ const struct ExpandoRenderCallback IndexRenderCallbacks[] = {
   { ED_EMAIL,    ED_EMA_STRF_RECV_LOCAL,     email_strf_recv_local,     email_strf_recv_local_num },
   { ED_EMAIL,    ED_EMA_TAGS,                email_tags,                NULL },
   { ED_EMAIL,    ED_EMA_TAGS_TRANSFORMED,    email_tags_transformed,    NULL },
+  { ED_EMAIL,    ED_EMA_THREAD_AUTHORS,      email_thread_authors,      NULL },
   { ED_EMAIL,    ED_EMA_THREAD_COUNT,        NULL,                      email_thread_count },
   { ED_EMAIL,    ED_EMA_THREAD_HIDDEN_COUNT, email_thread_hidden_count, email_thread_hidden_count_num },
   { ED_EMAIL,    ED_EMA_THREAD_NUMBER,       NULL,                      email_thread_number },

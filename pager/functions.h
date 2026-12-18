@@ -27,6 +27,7 @@
 
 struct KeyEvent;
 struct MuttWindow;
+struct Line;
 struct PagerPrivateData;
 struct PagerView;
 
@@ -68,6 +69,8 @@ struct PagerFunction
 
 int pager_function_dispatcher(struct MuttWindow *win, const struct KeyEvent *event);
 bool jump_to_bottom(struct PagerPrivateData *priv, struct PagerView *pview);
+int  up_n_lines    (int nlines, struct Line *info, int cur, bool hiding);
+int  down_n_lines  (int nlines, struct Line *info, int cur, int max, bool hiding);
 struct MenuDefinition *pager_get_menu_definition(void);
 
 #endif /* MUTT_PAGER_FUNCTIONS_H */

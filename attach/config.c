@@ -51,6 +51,9 @@ struct ConfigDef AttachVars[] = {
   { "attach_split", DT_BOOL, true, 0, NULL,
     "Save/print/pipe tagged messages individually"
   },
+  { "attach_view_background", DT_BOOL, true, 0, NULL,
+    "Open attachments in programs with their own window (no 'needsterminal' in mailcap) without waiting for them"
+  },
   { "bounce", DT_QUAD, MUTT_ASKYES, 0, NULL,
     "Confirm before bouncing a message"
   },

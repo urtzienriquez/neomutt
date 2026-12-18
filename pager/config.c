@@ -66,6 +66,12 @@ struct ConfigDef PagerVars[] = {
   { "pager_index_lines", DT_NUMBER|D_INTEGER_NOT_NEGATIVE, 0, 0, NULL,
     "Number of index lines to display above the pager"
   },
+  { "hyperlinks", DT_BOOL, true, 0, NULL,
+    "Make the links in a message clickable in terminals that can (OSC 8)"
+  },
+  { "pager_cursor", DT_BOOL, true, 0, NULL,
+    "Show a Vim-like cursor in the Pager, to move with hjkl and select with v"
+  },
   { "pager_read_delay", DT_NUMBER|D_INTEGER_NOT_NEGATIVE, 0, 0, NULL,
     "Number of seconds to wait before marking a message read"
   },

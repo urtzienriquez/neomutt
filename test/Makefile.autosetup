@@ -269,6 +269,8 @@ DATE_OBJS	= test/date/mutt_date_add_timeout.o \
 		  test/date/mutt_date_parse_imap.o \
 		  test/date/mutt_date_sleep_ms.o
 
+PAGER_OBJS	= test/pager/quoted_trail_find.o
+
 EDITOR_OBJS	= test/editor/common.o \
 		  test/editor/editor_backspace.o \
 		  test/editor/editor_backward_char.o \
@@ -739,7 +741,7 @@ MISC_OBJS	= commands/commands.o \
 		  muttlib.o \
 		  pattern/pattern.o
 
-BUILD_DIRS	= $(PWD)/test/account $(PWD)/test/address $(PWD)/test/array \
+BUILD_DIRS	= $(PWD)/test/pager $(PWD)/test/account $(PWD)/test/address $(PWD)/test/array \
 		  $(PWD)/test/atoi $(PWD)/test/attach $(PWD)/test/base64 \
 		  $(PWD)/test/body $(PWD)/test/buffer $(PWD)/test/charset \
 		  $(PWD)/test/cli $(PWD)/test/color $(PWD)/test/command \
@@ -782,7 +784,7 @@ TEST_OBJS	= test/common.o test/main.o test/module.o \
 		  $(CONVERT_OBJS) \
 		  $(CORE_OBJS) \
 		  $(DATE_OBJS) \
-		  $(EDITOR_OBJS) \
+		  $(EDITOR_OBJS) $(PAGER_OBJS) \
 		  $(EMAIL_OBJS) \
 		  $(ENVELOPE_OBJS) \
 		  $(ENVLIST_OBJS) \
