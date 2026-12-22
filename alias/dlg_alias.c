@@ -350,12 +350,12 @@ static bool dlg_alias(struct AliasMenuData *mdata)
  * alias_complete - Alias completion routine
  * @param buf Partial Alias to complete
  * @param sub Config items
- * @retval 1 Success
- * @retval 0 Error
+ * @retval 1 Exactly one match, its address is in buf
+ * @retval 0 The list of aliases was shown (buf holds the choice, if any)
  *
- * Given a partial alias, this routine attempts to fill in the alias
- * from the alias list as much as possible. if given empty search string
- * or found nothing, present all aliases
+ * Given a partial alias, fill in the address if only one alias matches.
+ * If several match, complete the part they share and show them in a list.
+ * If given an empty string, or nothing matches, list all the aliases.
  */
 int alias_complete(struct Buffer *buf, struct ConfigSubset *sub)
 {
@@ -418,20 +418,14 @@ int alias_complete(struct Buffer *buf, struct ConfigSubset *sub)
     }
     else
     {
+      /* several matches: complete what they share, then let the user choose */
+      buf_strcpy(buf, bestname);
+
       /* fake the pattern for menu title */
       char *mtitle = NULL;
       mutt_str_asprintf(&mtitle, "~f ^%s", buf_string(buf));
       FREE(&mdata.limit);
       mdata.limit = mtitle;
-
-      if (!mutt_str_equal(bestname, buf_string(buf)))
-      {
-        /* we are adding something to the completion */
-        buf_strcpy_n(buf, bestname, mutt_str_len(bestname) + 1);
-        FREE(&mdata.limit);
-        search_state_free(&mdata.search_state);
-        return 1;
-      }
 
       /* build alias list and show it */
       ARRAY_FOREACH(ap, &mod_data->aliases)

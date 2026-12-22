@@ -50,6 +50,8 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   selection goes, and `Esc` clears it at any time. Where you choose (files to attach,
   contacts), `Enter` takes the selection (on a folder, it opens the folder); `Esc` or
   `q` choose nothing.
+- **Tab in an address field** (To, Cc, Bcc...) completes a contact's alias: one match is
+  filled in, several open the list at once, showing only those.
 - **Cursor in the reader** (`pager/cursor.c`, `$pager_cursor`): `hjkl`, `w` `b` `e`,
   `0` `$`, `{` `}` (the previous/next blank line), `gg` `G`, counts (`5j`); `v` and `V` highlight text, `y` copies it (or the
   line) to the clipboard through the terminal (OSC 52). A search puts it on the match;
