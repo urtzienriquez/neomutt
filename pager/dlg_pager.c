@@ -130,6 +130,43 @@ void pager_queue_redraw(struct PagerPrivateData *priv, PagerRedrawFlags redraw)
 }
 
 /**
+ * pager_known_links - Read the lists of links in a text
+ * @param fp File of the text; it's left at its start
+ * @retval ptr  URLs, one per line; the caller frees them
+ * @retval NULL There are none
+ *
+ * w3m puts one after the text of an HTML message: "[1] https://example.com/".
+ * The text itself can have a URL that didn't fit on its line, broken in two:
+ * the list says so, see mutt_hyperlinks_area().
+ */
+static char *pager_known_links(FILE *fp)
+{
+  struct Buffer *urls = buf_pool_get();
+  char *line = NULL;
+  size_t size = 0;
+  rewind(fp);
+  while (getline(&line, &size, fp) > 0)
+  {
+    const char *p = line + strspn(line, " ");
+    if (*p != '[')
+      continue;
+    p++;
+    const size_t digits = strspn(p, "0123456789");
+    if ((digits == 0) || !mutt_str_startswith(p + digits, "] http"))
+      continue;
+    p += digits + 2;
+    buf_addstr_n(urls, p, strcspn(p, " \r\n"));
+    buf_addch(urls, '\n');
+  }
+  free(line);
+  rewind(fp);
+
+  char *res = buf_is_empty(urls) ? NULL : buf_strdup(urls);
+  buf_pool_release(&urls);
+  return res;
+}
+
+/**
  * pager_resolve_help_mapping - Determine help mapping based on pager mode and mailbox type
  * @param mode pager mode
  * @param type mailbox type
@@ -350,6 +387,8 @@ int dlg_pager(struct PagerView *pview)
     keyhelp_set_screen(old_screen);
     return -1;
   }
+  FREE(&priv->known_links);
+  priv->known_links = pager_known_links(priv->fp);
 
   if (stat(pview->pdata->fname, &priv->st) != 0)
   {

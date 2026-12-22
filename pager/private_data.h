@@ -48,6 +48,7 @@ struct PagerPrivateData
   FILE *fp;                    ///< File containing decrypted/decoded/weeded Email
   struct stat st;              ///< Stats about Email file
   LOFF_T bytes_read;           ///< Number of bytes read from file
+  char *known_links;           ///< URLs of w3m's lists of links, one per line, see pager_known_links()
 
   struct Line *lines;          ///< Array of text lines in pager
   int lines_used;              ///< Size of lines array (used entries)

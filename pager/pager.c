@@ -310,17 +310,22 @@ static int pager_repaint(struct MuttWindow *win)
   {
     const struct WindowState *ws = &priv->pview->win_pager->state;
     const bool c_markers = cs_subset_bool(NeoMutt->sub, "markers");
-    bool wrapped[512] = { false };
-    // A row carries on the row above it: the same line, wrapped mid-word (and
-    // not the next one shown after hidden lines, see toggle-quoted)
-    for (int y = 1; (y < ws->rows) && (y < priv->row_count) && (y < (int) countof(wrapped)); y++)
+    enum LinkRow joins[LINK_MAX_ROWS] = { LINK_ROW_APART };
+    // A URL can carry on from the row above: on the same line, wrapped mid-word,
+    // or on the next one, if w3m broke it (and not on the next one shown after
+    // hidden lines, see toggle-quoted)
+    for (int y = 1; (y < ws->rows) && (y < priv->row_count) && (y < (int) countof(joins)); y++)
     {
       const int l = priv->row_lines[y];
-      wrapped[y] = (l > 0) && (l < priv->lines_used) && (priv->row_lines[y - 1] == l - 1) &&
-                   priv->lines[l].cont_line && priv->lines[l].cont_word;
+      if ((l <= 0) || (l >= priv->lines_used) || (priv->row_lines[y - 1] != l - 1))
+        continue;
+      if (!priv->lines[l].cont_line)
+        joins[y] = LINK_ROW_NEXT;
+      else if (priv->lines[l].cont_word)
+        joins[y] = LINK_ROW_WRAPPED;
     }
     mutt_hyperlinks_area(ws->row_offset, ws->col_offset, ws->rows, ws->cols,
-                         c_markers ? 1 : 0, wrapped, emit);
+                         c_markers ? 1 : 0, joins, priv->known_links, emit);
   }
 
   priv->redraw = PAGER_REDRAW_NONE;

@@ -226,15 +226,17 @@ void mutt_program_status(const char *msg)
 struct LinkArea
 {
   int row, col, rows, cols;
-  int wrap_indent;   ///< Cells before a wrapped line's text (the '+' of $markers)
-  bool wrapped[512]; ///< The row continues the one above (wrapped by the pager)
-  bool emit;         ///< Send them to the terminal (OSC 8)
+  int wrap_indent; ///< Cells before a wrapped line's text (the '+' of $markers)
+  enum LinkRow joins[LINK_MAX_ROWS]; ///< How each row follows the one above
+  bool emit;                         ///< Send them to the terminal (OSC 8)
 };
 
 /// Screen area whose URLs become links at the next refresh (rows == 0: none)
 static struct LinkArea HyperlinkArea = { 0 };
 /// The area as it is on the screen now, for mutt_hyperlink_at()
 static struct LinkArea HyperlinkShown = { 0 };
+/// The URLs of w3m's list of links in the text shown, one per line; may be NULL
+static char *HyperlinkKnown = NULL;
 
 /**
  * mutt_hyperlinks_area - Make the URLs in an area of the screen clickable
@@ -243,23 +245,26 @@ static struct LinkArea HyperlinkShown = { 0 };
  * @param rows Number of rows
  * @param cols Number of columns
  * @param wrap_indent Cells before the text of a wrapped line, e.g. 1 for $markers' '+'
- * @param wrapped     For each row: it continues the row above (the pager wrapped it); may be NULL
+ * @param joins       For each row: how it follows the row above; may be NULL
+ * @param known       URLs of the text's links, one per line (see pager_known_links()); may be NULL
  * @param emit        Send them to the terminal; else only mutt_hyperlink_at() finds them
  *
  * After the next refresh, the URLs shown in the area are sent again as OSC 8
  * hyperlinks, so the terminal can open them (rextty's gx, ctrl+click).
  */
 void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent,
-                          const bool *wrapped, bool emit)
+                          const enum LinkRow *joins, const char *known, bool emit)
 {
   // Only what's on the screen
   if ((row < 0) || (col < 0) || (row >= LINES) || (col >= COLS))
     rows = 0;
   rows = MIN(rows, LINES - row);
   cols = MIN(cols, COLS - col);
-  memset(HyperlinkArea.wrapped, 0, sizeof(HyperlinkArea.wrapped));
-  for (int i = 0; wrapped && (i < rows) && (i < (int) countof(HyperlinkArea.wrapped)); i++)
-    HyperlinkArea.wrapped[i] = wrapped[i];
+  memset(HyperlinkArea.joins, 0, sizeof(HyperlinkArea.joins));
+  for (int i = 0; joins && (i < rows) && (i < LINK_MAX_ROWS); i++)
+    HyperlinkArea.joins[i] = joins[i];
+  if (!mutt_str_equal(HyperlinkKnown, known))
+    mutt_str_replace(&HyperlinkKnown, known);
   HyperlinkArea.wrap_indent = wrap_indent;
   HyperlinkArea.row = row;
   HyperlinkArea.col = col;
@@ -326,33 +331,101 @@ static void hyperlink_cell_sgr(struct Buffer *buf, const cchar_t *cc)
   buf_addch(buf, 'm');
 }
 
-/**
- * hyperlink_url_len - Length of the URL at the start of some text
- * @param text Text, one char per screen cell (non-ASCII cells are '\x01')
- * @retval num Length of the URL, 0 if there is none
- */
 static int hyperlink_trim(const char *url, int len);
-static bool hyperlink_url_ok(const char *url);
 
-static int hyperlink_url_len(const char *text)
+/**
+ * hyperlink_scheme_len - Length of the scheme at the start of some text
+ * @param text Text
+ * @retval num Length of "https://", "http://" or "mailto:", 0 if there is none
+ */
+static int hyperlink_scheme_len(const char *text)
 {
   static const char *schemes[] = { "https://", "http://", "mailto:", NULL };
-  const char **scheme = schemes;
-  for (; *scheme; scheme++)
+  for (const char **scheme = schemes; *scheme; scheme++)
     if (mutt_istr_startswith(text, *scheme))
-      break;
-  if (!*scheme)
-    return 0;
+      return (int) mutt_str_len(*scheme);
+  return 0;
+}
 
+/**
+ * hyperlink_run_len - Length of the characters of a URL at the start of some text
+ * @param text Text, one char per screen cell (non-ASCII cells are '\x01')
+ * @retval num Length, with the punctuation after the URL: see hyperlink_trim()
+ */
+static int hyperlink_run_len(const char *text)
+{
   int len = 0;
   while ((text[len] > ' ') && (text[len] < 0x7f) && !strchr("<>\"'`{}|\\^", text[len]))
     len++;
-  // Followed by a character that isn't ASCII ("https://bаnk..." with a Cyrillic
-  // 'а'): the link would be only a part of what's shown.  None.
-  if (text[len] == '\x01')
-    return 0;
-  len = hyperlink_trim(text, len);
-  return (len > (int) mutt_str_len(*scheme)) ? len : 0;
+  return len;
+}
+
+/// Where w3m breaks a URL that doesn't fit on a line: after these, and before '&'
+#define LINK_BREAKS "/=&?#;"
+
+/**
+ * hyperlink_is_broken - Does a URL carry on, on the line after it?
+ * @param url  URL up to the end of its line, untrimmed
+ * @param room Columns left on its line (0: the line is longer than the screen)
+ * @param next What the next line begins with
+ * @param len  Length of the characters of a URL there
+ * @retval true They're one URL, broken by w3m
+ *
+ * w3m puts a line break in a URL that doesn't fit.  But words after a URL can
+ * begin a line, too: "see https://example.com/" and "internationalisation".
+ * The list of links that w3m puts at the end tells which.  A URL that isn't in
+ * it (it's only text in the HTML) carries on if w3m would have broken it here,
+ * and what follows looks like a part of a URL, not like a word.
+ */
+static bool hyperlink_is_broken(const char *url, int room, const char *next, int len)
+{
+  const size_t ulen = mutt_str_len(url);
+  if ((ulen == 0) || (len == 0))
+    return false;
+  const char last = url[ulen - 1];
+  if (!strchr(LINK_BREAKS, last) && (next[0] != '&'))
+    return false;
+
+  const int trimmed = hyperlink_trim(url, (int) ulen);
+  bool whole = false;
+  for (const char *k = HyperlinkKnown; k && *k;)
+  {
+    const size_t klen = strcspn(k, "\n");
+    if ((klen > ulen) && mutt_strn_equal(k, url, ulen))
+    {
+      const size_t rest = MIN(klen - ulen, (size_t) len);
+      if (mutt_strn_equal(k + ulen, next, rest))
+        return true;
+    }
+    if (((klen == ulen) || (klen == (size_t) trimmed)) && mutt_strn_equal(k, url, klen))
+      whole = true;
+    k += klen + (k[klen] == '\n');
+  }
+  if (whole)
+    return false;
+
+  // Would w3m have broken it here?  Only if what comes before its next chance didn't fit
+  int chunk = 1;
+  while ((chunk < len) && (next[chunk] != '&') &&
+         ((next[chunk - 1] == '&') || !strchr(LINK_BREAKS, next[chunk - 1])))
+  {
+    chunk++;
+  }
+  if (chunk < room)
+    return false;
+
+  if ((next[0] == '[') || (next[0] == '(') || memchr(next, '@', len) ||
+      (hyperlink_scheme_len(next) > 0) || mutt_istr_startswith(next, "www."))
+  {
+    return false;
+  }
+  if ((last == '=') || (last == '&') || (next[0] == '&'))
+    return true;
+  const int word = hyperlink_trim(next, len);
+  for (int i = 0; i < word; i++)
+    if (isdigit((unsigned char) next[i]) || strchr("/=&?%_#~+.", next[i]))
+      return true;
+  return word >= 30;
 }
 
 /**
@@ -434,7 +507,8 @@ static char *area_text(const struct LinkArea *a)
       short pair = 0;
       if (mvwin_wch(stdscr, a->row + y, a->col + x, &cc) == OK)
         getcchar(&cc, wch, &attrs, &pair, NULL);
-      line[x] = ((wch[0] > ' ') && (wch[0] < 0x7f)) ? (char) wch[0] : ((wch[0] == ' ') ? ' ' : '\x01');
+      line[x] = ((wch[0] > ' ') && (wch[0] < 0x7f)) ? (char) wch[0] :
+                                                      ((wch[0] == ' ') ? ' ' : '\x01');
     }
   }
   return text;
@@ -445,10 +519,70 @@ static char *area_text(const struct LinkArea *a)
  */
 struct AreaLink
 {
-  int row, col;  ///< Where it starts
-  int last_row;  ///< Row where it ends
-  int last_end;  ///< Column after its end, on last_row
+  int row;                 ///< Row where it starts
+  int rows;                ///< How many rows it's on
+  int from[LINK_MAX_ROWS]; ///< On each of them: the column where it starts
+  int to[LINK_MAX_ROWS];   ///< ...and the column after its end
 };
+
+/**
+ * area_link_rows - Find the rows a URL carries on onto
+ * @param[in]     a    Area
+ * @param[in]     text Its text, see area_text()
+ * @param[in,out] url  The URL, up to the end of its first row; then, all of it
+ * @param[in,out] al   Where it is
+ * @retval false A character that isn't ASCII follows it
+ *
+ * Only the rows that the pager wrapped, and the lines that w3m broke: another
+ * line isn't part of the URL.
+ */
+static bool area_link_rows(const struct LinkArea *a, const char *text,
+                           struct Buffer *url, struct AreaLink *al)
+{
+  while (true)
+  {
+    const int y = al->row + al->rows - 1;
+    const int end = al->to[al->rows - 1];
+    const char *line = text + (y * (a->cols + 1));
+    // "https://bаnk..." with a Cyrillic 'а': the link would be only a part of
+    // what's shown.  None.
+    if (line[end] == '\x01')
+      return false;
+    if ((y + 1 >= a->rows) || (y + 1 >= LINK_MAX_ROWS) || (al->rows >= LINK_MAX_ROWS))
+      return true;
+
+    const char *next = line + a->cols + 1;
+    int from = a->wrap_indent;
+    int len = 0;
+    if (a->joins[y + 1] == LINK_ROW_WRAPPED)
+    {
+      if ((end < a->cols) || (from >= a->cols))
+        return true;
+      len = hyperlink_run_len(next + from);
+      if (len == 0)
+        return next[from] != '\x01';
+    }
+    else if (a->joins[y + 1] == LINK_ROW_NEXT)
+    {
+      if (line[end + strspn(line + end, " ")] != '\0')
+        return true; // something else follows it
+      from = (int) strspn(next, " ");
+      len = hyperlink_run_len(next + from);
+      const int room = (a->joins[y] == LINK_ROW_WRAPPED) ? 0 : a->cols - end;
+      if (!hyperlink_is_broken(buf_string(url), room, next + from, len))
+        return true;
+    }
+    else
+    {
+      return true;
+    }
+
+    buf_addstr_n(url, next + from, len);
+    al->from[al->rows] = from;
+    al->to[al->rows] = from + len;
+    al->rows++;
+  }
+}
 
 /**
  * area_next_link - Find the next link in an area
@@ -461,69 +595,54 @@ struct AreaLink
  *
  * Ctrl+click (OSC 8) and gx open the same links: those found here.
  */
-static bool area_next_link(const struct LinkArea *a, const char *text, int *cell,
-                           struct Buffer *url, struct AreaLink *al)
+static bool area_next_link(const struct LinkArea *a, const char *text,
+                           int *cell, struct Buffer *url, struct AreaLink *al)
 {
-  const int rows = a->rows;
   const int cols = a->cols;
-  const int indent = a->wrap_indent;
   // Walk the area's cells in reading order: cell = y * cols + x
-  for (; *cell < rows * cols; (*cell)++)
+  for (; *cell < a->rows * cols; (*cell)++)
   {
     const int y = *cell / cols;
     const int x = *cell % cols;
     const char *line = text + (y * (cols + 1));
     if ((x > 0) && isalnum((unsigned char) line[x - 1]))
       continue;
-    const int len = hyperlink_url_len(line + x);
-    if (len == 0)
+    const int scheme = hyperlink_scheme_len(line + x);
+    if (scheme == 0)
       continue;
 
-    // The URL, and the rows the pager wrapped it onto
+    const int len = hyperlink_run_len(line + x);
     buf_reset(url);
     buf_addstr_n(url, line + x, len);
-    int last_row = y;
-    int last_end = x + len; // end column on last_row
-    // Only onto rows the pager wrapped: a line of its own isn't part of the URL
-    while ((last_end == cols) && (last_row + 1 < rows) &&
-           (last_row + 1 < (int) countof(a->wrapped)) && a->wrapped[last_row + 1])
-    {
-      const char *next = text + ((last_row + 1) * (cols + 1));
-      int more = indent;
-      while ((more < cols) && (next[more] > ' ') && (next[more] < 0x7f) &&
-             !strchr("<>\"'`{}|\\^", next[more]))
-      {
-        more++;
-      }
-      if (more == indent)
-        break;
-      buf_addstr_n(url, next + indent, more - indent);
-      last_row++;
-      last_end = more;
-    }
-    if (last_row > y)
-    {
-      // Its end, without what follows it, as on one row
-      const int cut = (int) buf_len(url) - hyperlink_trim(buf_string(url), (int) buf_len(url));
-      if ((cut > 0) && (cut < last_end - indent))
-      {
-        last_end -= cut;
-        const size_t n = buf_len(url) - cut;
-        buf_seek(url, n);
-        url->data[n] = '\0';
-      }
-    }
+    al->row = y;
+    al->rows = 1;
+    al->from[0] = x;
+    al->to[0] = x + len;
+    if (!area_link_rows(a, text, url, al))
+      continue;
 
-    *cell = (last_row * cols) + last_end; // go on after it
+    // What follows it in the text goes, now that its end is known: a '.' at the
+    // end of a row can be in the middle of the URL
+    int cut = (int) buf_len(url);
+    const int trimmed = hyperlink_trim(buf_string(url), cut);
+    cut -= trimmed;
+    if (trimmed <= scheme)
+      continue;
+    buf_seek(url, trimmed);
+    url->data[trimmed] = '\0';
+    while (cut >= al->to[al->rows - 1] - al->from[al->rows - 1])
+    {
+      cut -= al->to[al->rows - 1] - al->from[al->rows - 1];
+      al->rows--;
+    }
+    al->to[al->rows - 1] -= cut;
+
+    *cell = ((y + al->rows - 1) * cols) + al->to[al->rows - 1]; // go on after it
     if (!hyperlink_url_ok(buf_string(url)))
     {
       (*cell)--; // (the loop's step)
       continue;
     }
-    al->row = y;
-    al->col = x;
-    al->last_row = last_row;
-    al->last_end = last_end;
     return true;
   }
   return false;
@@ -535,8 +654,6 @@ static bool area_next_link(const struct LinkArea *a, const char *text, int *cell
  * Call it right after a refresh. Each link's cells are written again, as they
  * are on screen, between OSC 8 sequences; DECSC/DECRC keep the cursor and the
  * attributes where curses left them, so curses' idea of the screen still holds.
- * A URL that reaches the area's right edge carries on at the start of the next
- * row, as the pager wraps it.
  */
 void mutt_hyperlinks_flush(void)
 {
@@ -565,12 +682,11 @@ void mutt_hyperlinks_flush(void)
     id++;
     buf_reset(out);
     buf_printf(out, "\0337\033]8;id=neomutt%d;%s\033\\", id, buf_string(url));
-    for (int r = al.row; r <= al.last_row; r++)
+    for (int i = 0; i < al.rows; i++)
     {
-      const int from = (r == al.row) ? al.col : a->wrap_indent;
-      const int to = (r == al.last_row) ? al.last_end : a->cols;
-      buf_add_printf(out, "\033[%d;%dH", a->row + r + 1, a->col + from + 1);
-      for (int c = from; c < to; c++)
+      const int r = al.row + i;
+      buf_add_printf(out, "\033[%d;%dH", a->row + r + 1, a->col + al.from[i] + 1);
+      for (int c = al.from[i]; c < al.to[i]; c++)
       {
         cchar_t cc = { 0 };
         if (mvwin_wch(stdscr, a->row + r, a->col + c, &cc) == OK)
@@ -595,7 +711,7 @@ void mutt_hyperlinks_flush(void)
  * @retval true There's one
  *
  * The same links Ctrl+click opens: a link's target is what's shown, and only
- * http, https or mailto.  See hyperlink_url_len(), hyperlink_url_ok().
+ * http, https or mailto.  See area_next_link(), hyperlink_url_ok().
  */
 bool mutt_hyperlink_at(int row, int col, struct Buffer *url)
 {
@@ -612,11 +728,8 @@ bool mutt_hyperlink_at(int row, int col, struct Buffer *url)
   bool found = false;
   for (int cell = 0; !found && area_next_link(a, text, &cell, url, &al);)
   {
-    if ((y < al.row) || (y > al.last_row))
-      continue;
-    const int from = (y == al.row) ? al.col : a->wrap_indent;
-    const int to = (y == al.last_row) ? al.last_end : a->cols;
-    found = (x >= from) && (x < to);
+    const int i = y - al.row;
+    found = (i >= 0) && (i < al.rows) && (x >= al.from[i]) && (x < al.to[i]);
   }
   FREE(&text);
   if (!found)

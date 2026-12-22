@@ -25,12 +25,25 @@
 
 #include <stdbool.h>
 
+/// Most rows of the screen whose links are found across rows
+#define LINK_MAX_ROWS 512
+
+/**
+ * enum LinkRow - How a row of the screen follows the one above, for the URLs on both
+ */
+enum LinkRow
+{
+  LINK_ROW_APART = 0, ///< No URL is on both
+  LINK_ROW_WRAPPED,   ///< The same line, wrapped in the middle of a word
+  LINK_ROW_NEXT,      ///< The next line of the text
+};
+
 bool mutt_ts_capability(void);
 void mutt_ts_status(char *str);
 void mutt_ts_icon(char *str);
 bool mutt_program_status_capability(void);
 void mutt_program_status(const char *msg);
-void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent, const bool *wrapped, bool emit);
+void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent, const enum LinkRow *joins, const char *known, bool emit);
 bool mutt_hyperlink_at(int row, int col, struct Buffer *url);
 void mutt_hyperlinks_flush(void);
 void mutt_clipboard_copy(const char *text);
