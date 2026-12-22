@@ -35,7 +35,7 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   `cU` update the encoding, `cf` filter, `cm` edit with mailcap, `cE` edit the file, `cr`
   rename it, `cg` take a copy, `cj`/`ck` move it down/up); `a`/`A` attach a file/message,
   `e` edit, `i` spell check, `&`/`#` group/ungroup. The reader's cursor keys (`w` `b` `e`
-  `0` `$`...) and text fields are the only places letters mean something else; `Space`
+  `0` `$` `{` `}`...) and text fields are the only places letters mean something else; `Space`
   does nothing in the reader. Rare functions with no key that fits everywhere are
   unbound, and stay available as `:exec <function>` (or bind them): subscribe,
   unsubscribe, toggle-subscribed, create-mailbox, rename-mailbox,
@@ -51,7 +51,7 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   contacts), `Enter` takes the selection (on a folder, it opens the folder); `Esc` or
   `q` choose nothing.
 - **Cursor in the reader** (`pager/cursor.c`, `$pager_cursor`): `hjkl`, `w` `b` `e`,
-  `0` `$`, `gg` `G`, counts (`5j`); `v` and `V` highlight text, `y` copies it (or the
+  `0` `$`, `{` `}` (the previous/next blank line), `gg` `G`, counts (`5j`); `v` and `V` highlight text, `y` copies it (or the
   line) to the clipboard through the terminal (OSC 52). A search puts it on the match;
   `Esc` clears the highlighted text, then the search's highlighting. The cursor is the terminal's own.
 - **`%{thread-authors}`**: on a collapsed thread, everyone who wrote in it

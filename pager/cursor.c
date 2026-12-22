@@ -25,7 +25,7 @@
  *
  * The cursor sits on a row of the Pager (an index into PagerPrivateData.lines,
  * so it stays on its text while the view scrolls) and a screen column.  It
- * moves as Vim's does: hjkl, w b e, 0 $, gg G, with counts.  At the edge of
+ * moves as Vim's does: hjkl, w b e, 0 $, { }, gg G, with counts.  At the edge of
  * the screen it scrolls the view.  v and V select text, y copies it to the
  * terminal's clipboard (OSC 52).
  *
@@ -821,6 +821,173 @@ int op_cursor_line_end(struct PagerFunctionData *fdata, const struct KeyEvent *e
   if (!pager_cursor_is_on())
     return FR_NO_ACTION;
   cursor_set_col(priv, INT_MAX / 2); // stays at the end on j and k, as in Vim
+  cursor_moved(priv);
+  return FR_SUCCESS;
+}
+
+/**
+ * line_exists - Is there a line, laying the text out down to it?
+ * @param priv Private Pager data
+ * @param line Index of the line
+ * @retval true The line has text of the file
+ */
+static bool line_exists(struct PagerPrivateData *priv, int line)
+{
+  struct PagerView *pview = priv->pview;
+  while (line >= priv->lines_used)
+  {
+    if (display_line(priv->fp, &priv->bytes_read, &priv->lines, priv->lines_used,
+                     &priv->lines_used, &priv->lines_max,
+                     priv->has_types | (pview->flags & MUTT_PAGER_NOWRAP),
+                     &priv->quote_list, &priv->q_level, &priv->force_redraw,
+                     &priv->search_re, pview->win_pager, &priv->ansi_list) < 0)
+    {
+      return false;
+    }
+  }
+  return priv->lines[line].offset < priv->st.st_size;
+}
+
+/**
+ * line_is_shown - Is a line shown, i.e. not hidden quoted text?
+ * @param priv Private Pager data
+ * @param line Index of the line, laid out
+ * @retval true It's shown
+ */
+static bool line_is_shown(const struct PagerPrivateData *priv, int line)
+{
+  return !priv->hide_quoted || !COLOR_QUOTED(priv->lines[line].cid);
+}
+
+/**
+ * line_step - The line of text after, or before, another
+ * @param priv Private Pager data
+ * @param line First row of a line of text
+ * @param down After, else before
+ * @retval num First row of the line, -1 if there is none
+ *
+ * The rows a line is wrapped onto are one line, as in Vim.
+ */
+static int line_step(struct PagerPrivateData *priv, int line, bool down)
+{
+  while (true)
+  {
+    line += down ? 1 : -1;
+    if ((line < 0) || !line_exists(priv, line))
+      return -1;
+    if (!priv->lines[line].cont_line && line_is_shown(priv, line))
+      return line;
+  }
+}
+
+/**
+ * line_is_blank - Is a line empty?
+ * @param priv Private Pager data
+ * @param line Index of the line
+ * @retval true It's empty; as in Vim, a line of spaces isn't
+ */
+static bool line_is_blank(struct PagerPrivateData *priv, int line)
+{
+  struct RowCells rc;
+  row_cells(priv, line, &rc);
+  return rc.count == rc.text_start;
+}
+
+/**
+ * cursor_show_line - Put the cursor on any line, scrolling as Vim does
+ * @param priv Private Pager data
+ * @param line Index of the line, laid out
+ *
+ * On screen, only the cursor moves.  Near it, the text scrolls just enough;
+ * further away, the line goes to the middle of the screen.
+ */
+static void cursor_show_line(struct PagerPrivateData *priv, int line)
+{
+  const int rows = MAX(priv->pview->win_pager->state.rows, 1);
+  priv->cursor_line = line;
+  priv->cursor_pin = CURSOR_PIN_NONE;
+  if (cursor_screen_row(priv) >= 0)
+    return;
+
+  const bool above = (line < priv->top_line);
+  const int from = above ? line : priv->row_lines[MAX(priv->row_count - 1, 0)];
+  const int to = above ? priv->top_line : line;
+  const int near = above ? (rows / 2) - 1 : rows;
+  int dist = 0;
+  for (int i = from; (i < to) && (dist <= near); i++)
+    if (line_is_shown(priv, i))
+      dist++;
+
+  int back = rows / 2; // rows to show above the line
+  if (dist <= near)
+    back = above ? 0 : rows - 1;
+  priv->top_line = up_n_lines(back, priv->lines, line, priv->hide_quoted);
+}
+
+/**
+ * op_cursor_paragraph - Move the cursor to the next (}) or previous ({) blank line - Implements ::pager_function_t - @ingroup pager_function_api
+ *
+ * As in Vim: blank lines the cursor is on are skipped first; with none left,
+ * the cursor goes to the end, or the start, of the text.
+ */
+int op_cursor_paragraph(struct PagerFunctionData *fdata, const struct KeyEvent *event)
+{
+  struct PagerPrivateData *priv = fdata->priv;
+  const bool down = (event->op == OP_PAG_CURSOR_PARAGRAPH_NEXT);
+  const bool cursor = pager_cursor_is_on();
+
+  int line = cursor ? priv->cursor_line : priv->top_line;
+  if ((line < 0) || !line_exists(priv, line))
+    return FR_NO_ACTION;
+  while ((line > 0) && priv->lines[line].cont_line)
+    line--;
+
+  bool edge = false; // ran out of text
+  for (int count = MAX(event->count, 1); count > 0; count--)
+  {
+    if (edge)
+      return FR_NO_ACTION; // fewer paragraphs than asked for: stay, as Vim does
+    bool text = !line_is_blank(priv, line);
+    while (true)
+    {
+      const int next = line_step(priv, line, down);
+      if (next < 0)
+      {
+        edge = true;
+        break;
+      }
+      line = next;
+      const bool blank = line_is_blank(priv, line);
+      if (blank && text)
+        break;
+      text |= !blank;
+    }
+  }
+
+  if (!cursor) // no cursor: the text scrolls to the paragraph
+  {
+    if ((line == priv->top_line) || (down && !pager_has_more_below(priv)))
+      return FR_NO_ACTION;
+    priv->top_line = line;
+    cursor_moved(priv);
+    return FR_SUCCESS;
+  }
+
+  int col = 0; // pager_cursor_place() moves it past a marker
+  if (down && edge)
+  {
+    // The last character of the text, on the last row its line is wrapped onto
+    while (line_exists(priv, line + 1) && priv->lines[line + 1].cont_line)
+      line++;
+    struct RowCells rc;
+    row_cells(priv, line, &rc);
+    col = MAX(rc.count - 1, 0);
+  }
+  if ((line == priv->cursor_line) && (col == priv->cursor_col))
+    return FR_NO_ACTION;
+
+  cursor_show_line(priv, line);
+  cursor_set_col(priv, col);
   cursor_moved(priv);
   return FR_SUCCESS;
 }

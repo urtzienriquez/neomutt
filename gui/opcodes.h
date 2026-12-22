@@ -693,6 +693,10 @@ const char *opcodes_get_name       (int op);
   _fmt(OP_PAG_CURSOR_LINE_END,                    N_("Move the cursor to the end of the line")) \
   /* L10N: Help for Pager Function: <cursor-line-start> */ \
   _fmt(OP_PAG_CURSOR_LINE_START,                  N_("Move the cursor to the start of the line")) \
+  /* L10N: Help for Pager Function: <cursor-paragraph-next> */ \
+  _fmt(OP_PAG_CURSOR_PARAGRAPH_NEXT,              N_("Move the cursor to the next blank line")) \
+  /* L10N: Help for Pager Function: <cursor-paragraph-previous> */ \
+  _fmt(OP_PAG_CURSOR_PARAGRAPH_PREVIOUS,          N_("Move the cursor to the previous blank line")) \
   /* L10N: Help for Pager Function: <cursor-right> */ \
   _fmt(OP_PAG_CURSOR_RIGHT,                       N_("Move the cursor right")) \
   /* L10N: Help for Pager Function: <cursor-top> */ \

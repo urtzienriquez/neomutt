@@ -65,6 +65,7 @@ int op_cursor_word_end    (struct PagerFunctionData *fdata, const struct KeyEven
 int op_cursor_word_previous(struct PagerFunctionData *fdata, const struct KeyEvent *event);
 int op_cursor_line_start  (struct PagerFunctionData *fdata, const struct KeyEvent *event);
 int op_cursor_line_end    (struct PagerFunctionData *fdata, const struct KeyEvent *event);
+int op_cursor_paragraph   (struct PagerFunctionData *fdata, const struct KeyEvent *event);
 int op_cursor_top         (struct PagerFunctionData *fdata, const struct KeyEvent *event);
 int op_cursor_bottom      (struct PagerFunctionData *fdata, const struct KeyEvent *event);
 int op_visual_select      (struct PagerFunctionData *fdata, const struct KeyEvent *event);
