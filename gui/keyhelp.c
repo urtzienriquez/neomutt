@@ -427,6 +427,29 @@ static int which_key_sort(const void *a, const void *b, void *sdata)
 }
 
 /**
+ * which_key_frame - Draw the frame of the panel
+ * @param win Curses window
+ *
+ * box() switches the terminal to its line-drawing charset and sends letters.
+ * Some terminals show just those: "lqqqk".  So, send the lines themselves, as
+ * the thread tree does.
+ */
+static void which_key_frame(WINDOW *win)
+{
+  if (cs_subset_bool(NeoMutt->sub, "ascii_chars"))
+  {
+    wborder(win, '|', '|', '-', '-', '+', '+', '+', '+');
+    return;
+  }
+#ifdef WACS_VLINE
+  wborder_set(win, WACS_VLINE, WACS_VLINE, WACS_HLINE, WACS_HLINE,
+              WACS_ULCORNER, WACS_URCORNER, WACS_LLCORNER, WACS_LRCORNER);
+#else
+  box(win, 0, 0);
+#endif
+}
+
+/**
  * which_key_show - Show what can follow the keys typed so far
  * @param ev_k Keys typed
  */
@@ -528,7 +551,7 @@ static void which_key_show(const struct EventKeyProgress *ev_k)
 
   wattrset(WhichKeyWin, A_NORMAL);
   werase(WhichKeyWin);
-  box(WhichKeyWin, 0, 0);
+  which_key_frame(WhichKeyWin);
 
   // The prefix, in the frame
   buf_reset(name);
