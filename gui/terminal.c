@@ -33,6 +33,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include "mutt/lib.h"
+#include "color/lib.h"
 #include "terminal.h"
 #include "mutt_curses.h"
 
@@ -237,41 +238,6 @@ static struct LinkArea HyperlinkArea = { 0 };
 static struct LinkArea HyperlinkShown = { 0 };
 /// The URLs of w3m's list of links in the text shown, one per line; may be NULL
 static char *HyperlinkKnown = NULL;
-
-/**
- * mutt_hyperlinks_area - Make the URLs in an area of the screen clickable
- * @param row  First screen row
- * @param col  First screen column
- * @param rows Number of rows
- * @param cols Number of columns
- * @param wrap_indent Cells before the text of a wrapped line, e.g. 1 for $markers' '+'
- * @param joins       For each row: how it follows the row above; may be NULL
- * @param known       URLs of the text's links, one per line (see pager_known_links()); may be NULL
- * @param emit        Send them to the terminal; else only mutt_hyperlink_at() finds them
- *
- * After the next refresh, the URLs shown in the area are sent again as OSC 8
- * hyperlinks, so the terminal can open them (rextty's gx, ctrl+click).
- */
-void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent,
-                          const enum LinkRow *joins, const char *known, bool emit)
-{
-  // Only what's on the screen
-  if ((row < 0) || (col < 0) || (row >= LINES) || (col >= COLS))
-    rows = 0;
-  rows = MIN(rows, LINES - row);
-  cols = MIN(cols, COLS - col);
-  memset(HyperlinkArea.joins, 0, sizeof(HyperlinkArea.joins));
-  for (int i = 0; joins && (i < rows) && (i < LINK_MAX_ROWS); i++)
-    HyperlinkArea.joins[i] = joins[i];
-  if (!mutt_str_equal(HyperlinkKnown, known))
-    mutt_str_replace(&HyperlinkKnown, known);
-  HyperlinkArea.wrap_indent = wrap_indent;
-  HyperlinkArea.row = row;
-  HyperlinkArea.col = col;
-  HyperlinkArea.rows = rows;
-  HyperlinkArea.cols = cols;
-  HyperlinkArea.emit = emit;
-}
 
 /**
  * hyperlink_color_sgr - Add the SGR parameters of a colour
@@ -646,6 +612,105 @@ static bool area_next_link(const struct LinkArea *a, const char *text,
     return true;
   }
   return false;
+}
+
+/**
+ * area_carry_color - Give all of a link the colour of its start
+ * @param a Area, drawn but not refreshed yet
+ *
+ * The colours of the text ("color body") are found a line at a time, so the
+ * rest of a URL that w3m broke has none.  What a search found keeps its own,
+ * and what's selected stays reversed.
+ */
+static void area_carry_color(const struct LinkArea *a)
+{
+  if ((a->rows <= 0) || (a->cols <= 0) || (a->cols > 1024))
+    return;
+
+  const struct AttrColor *ac_search = simple_color_get(MT_COLOR_SEARCH);
+  const int search = (ac_search && ac_search->curses_color) ? ac_search->curses_color->index : 0;
+  int cy = 0, cx = 0;
+  getyx(stdscr, cy, cx);
+
+  char *text = area_text(a);
+  struct Buffer *url = buf_pool_get();
+  struct AreaLink al = { 0 };
+  for (int cell = 0; area_next_link(a, text, &cell, url, &al);)
+  {
+    bool known = false; // the colour of the link's start
+    attr_t link_attrs = 0;
+    int link_pair = 0;
+    for (int i = 0; (i < al.rows) && (al.rows > 1); i++)
+    {
+      for (int c = al.from[i]; c < al.to[i]; c++)
+      {
+        cchar_t cc = { 0 };
+        wchar_t wch[CCHARW_MAX + 1] = { 0 };
+        attr_t attrs = 0;
+        short pair_short = 0;
+        int pair = 0;
+        if (mvin_wch(a->row + al.row + i, a->col + c, &cc) == ERR)
+          continue;
+        getcchar(&cc, wch, &attrs, &pair_short, &pair);
+        if (pair == 0)
+          pair = pair_short;
+        if ((search > 0) && (pair == search))
+          continue;
+        if (i == 0)
+        {
+          link_attrs = attrs & ~A_REVERSE;
+          link_pair = pair;
+          known = true;
+          break;
+        }
+        if (!known)
+          break;
+        setcchar(&cc, wch, link_attrs | (attrs & A_REVERSE), (short) link_pair, &link_pair);
+        mvadd_wch(a->row + al.row + i, a->col + c, &cc);
+      }
+    }
+  }
+  buf_pool_release(&url);
+  FREE(&text);
+  move(cy, cx);
+}
+
+/**
+ * mutt_hyperlinks_area - Make the URLs in an area of the screen clickable
+ * @param row  First screen row
+ * @param col  First screen column
+ * @param rows Number of rows
+ * @param cols Number of columns
+ * @param wrap_indent Cells before the text of a wrapped line, e.g. 1 for $markers' '+'
+ * @param joins       For each row: how it follows the row above; may be NULL
+ * @param known       URLs of the text's links, one per line (see pager_known_links()); may be NULL
+ * @param emit        Send them to the terminal; else only mutt_hyperlink_at() finds them
+ *
+ * After the next refresh, the URLs shown in the area are sent again as OSC 8
+ * hyperlinks, so the terminal can open them (rextty's gx, ctrl+click).
+ *
+ * Call it once the area is drawn, before the refresh.
+ */
+void mutt_hyperlinks_area(int row, int col, int rows, int cols, int wrap_indent,
+                          const enum LinkRow *joins, const char *known, bool emit)
+{
+  // Only what's on the screen
+  if ((row < 0) || (col < 0) || (row >= LINES) || (col >= COLS))
+    rows = 0;
+  rows = MIN(rows, LINES - row);
+  cols = MIN(cols, COLS - col);
+  memset(HyperlinkArea.joins, 0, sizeof(HyperlinkArea.joins));
+  for (int i = 0; joins && (i < rows) && (i < LINK_MAX_ROWS); i++)
+    HyperlinkArea.joins[i] = joins[i];
+  if (!mutt_str_equal(HyperlinkKnown, known))
+    mutt_str_replace(&HyperlinkKnown, known);
+  HyperlinkArea.wrap_indent = wrap_indent;
+  HyperlinkArea.row = row;
+  HyperlinkArea.col = col;
+  HyperlinkArea.rows = rows;
+  HyperlinkArea.cols = cols;
+  HyperlinkArea.emit = emit;
+  area_carry_color(&HyperlinkArea);
 }
 
 /**
