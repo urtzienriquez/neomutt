@@ -53,6 +53,7 @@ enum CursorColumn
 
 void pager_cursor_place(struct PagerPrivateData *priv);
 void pager_cursor_draw (struct PagerPrivateData *priv);
+void pager_cursor_put  (struct PagerPrivateData *priv, int row, int col);
 bool pager_cursor_screen(const struct PagerPrivateData *priv, int *row, int *col);
 void pager_cursor_to_match(struct PagerPrivateData *priv);
 

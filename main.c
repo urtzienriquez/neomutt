@@ -859,6 +859,7 @@ static int start_curses(void)
   struct ColorModuleData *color_mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_COLOR);
   colors_init(color_mod_data);
   keypad(stdscr, true);
+  define_key(PLACE_SEQUENCE, KEY_PLACE);
   /* Esc alone cancels at once: wait 25ms, not a second, for the rest of a key's
    * escape sequence, unless $ESCDELAY says otherwise */
   if (!mutt_str_getenv("ESCDELAY"))

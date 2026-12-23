@@ -42,6 +42,12 @@ enum GetChFlag
 };
 typedef uint8_t GetChFlags;
 
+/// What the terminal (rextty) sends to put the cursor on a cell of the screen,
+/// followed by `ROW;COLUMN;`, both from 1
+#define PLACE_SEQUENCE "\033[7701~"
+/// Key code of #PLACE_SEQUENCE
+#define KEY_PLACE (KEY_MAX - 1)
+
 /// Maximum number of digits in a key count prefix, e.g. `123j`
 #define KEY_COUNT_MAX_DIGITS 6
 /// Maximum number of keys in a key sequence, e.g. `abc`
@@ -104,6 +110,7 @@ void             km_error_key                (const struct MenuDefinition *md);
 void             mutt_flushinp               (void);
 void             mutt_flush_macro_to_endcond (void);
 struct KeyEvent  mutt_getch                  (GetChFlags flags);
+bool             mutt_getch_place            (int *row, int *col);
 int              mutt_monitor_getch          (void);
 void             mutt_push_macro_event       (int ch, int op);
 void             mutt_push_macro_repeated    (char *macro, int count);

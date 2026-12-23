@@ -214,6 +214,58 @@ static int mutt_monitor_getch_timeout(int timeout_ms)
 #endif /* USE_INOTIFY */
 
 /**
+ * place_read - Read the rest of the terminal's request to move the cursor
+ * @param mod_data Key module data
+ *
+ * After #PLACE_SEQUENCE come the row and the column, each ended by a `;`.
+ * Anything else isn't a request: it's left to be read as keys.
+ */
+static void place_read(struct KeyModuleData *mod_data)
+{
+  int place[2] = { 0, 0 };
+
+  timeout(100); // They come with the sequence: don't wait for a key
+  for (int i = 0; i < 2;)
+  {
+    const int ch = getch();
+    if (ch == ';')
+    {
+      i++;
+    }
+    else if ((ch >= '0') && (ch <= '9') && (place[i] < 10000))
+    {
+      place[i] = (place[i] * 10) + (ch - '0');
+    }
+    else
+    {
+      if (ch != ERR)
+        ungetch(ch);
+      return;
+    }
+  }
+
+  mod_data->place_row = place[0];
+  mod_data->place_col = place[1];
+}
+
+/**
+ * mutt_getch_place - Did the terminal ask for the cursor to be moved?
+ * @param[out] row Row of the screen, from 0
+ * @param[out] col Column of the screen, from 0
+ * @retval true It did, instead of the last key read (an #OP_TIMEOUT)
+ */
+bool mutt_getch_place(int *row, int *col)
+{
+  const struct KeyModuleData *mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_KEY);
+  if ((mod_data->place_row < 1) || (mod_data->place_col < 1))
+    return false;
+
+  *row = mod_data->place_row - 1;
+  *col = mod_data->place_col - 1;
+  return true;
+}
+
+/**
  * mutt_getch_timeout - Read a character from the input buffer with timeout
  * @param flags      Flags, e.g. #GETCH_IGNORE_MACRO
  * @param timeout_ms Timeout in milliseconds
@@ -229,6 +281,8 @@ static struct KeyEvent mutt_getch_timeout(GetChFlags flags, int timeout_ms)
     return event_abort;
 
   struct KeyModuleData *mod_data = neomutt_get_module_data(NeoMutt, MODULE_ID_KEY);
+
+  mod_data->place_row = 0; // Whoever didn't want it has ignored it
 
   struct KeyEvent *event_key = array_pop(&mod_data->unget_key_events);
   if (event_key)
@@ -285,6 +339,12 @@ static struct KeyEvent mutt_getch_timeout(GetChFlags flags, int timeout_ms)
 
   if (ch == mod_data->abort_key)
     return event_abort;
+
+  if (ch == KEY_PLACE)
+  {
+    place_read(mod_data);
+    return event_timeout; // No key: only the screens that want it look for it
+  }
 
   if (ch & 0x80)
   {
@@ -583,8 +643,13 @@ struct KeyEvent km_dokey(const struct MenuDefinition *md, GetChFlags flags)
     struct MuttWindow *win_msg = msgwin_get_window();
     if (win_msg)
     {
+      // The cursor stays on what's selected: the terminal starts from it (#PLACE_SEQUENCE)
+      int row = 0;
+      int col = 0;
+      getyx(stdscr, row, col);
       win_msg->actions |= WA_REPAINT;
       window_redraw(NULL);
+      move(row, col);
     }
   }
 

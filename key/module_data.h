@@ -39,6 +39,8 @@ struct KeyModuleData
   struct MenuDefinitionArray  menu_defs;          ///< All registered Menus
   struct SubMenuArray         sub_menus;          ///< All registered SubMenus
   struct Mapping             *key_names;          ///< Key name lookup table
+  int                         place_row;          ///< Row the terminal asked the cursor to go to, from 1 (0: it didn't)
+  int                         place_col;          ///< Column it asked for, from 1
 };
 
 #endif /* MUTT_KEY_MODULE_DATA_H */

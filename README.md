@@ -116,6 +116,9 @@ NeoMutt with a modern look out of the box, Vim's keys, and a cursor in the reade
   the main keys of the screen, as bound (`$key_hints`); after a prefix key (`g`, `z`,
   `*`) and a short pause, a small panel lists what can follow (`$which_key`, the pause
   is `$key_timeout_partial`); `g?` has them all.
+- **The cursor where the terminal's was**: move rextty's NORMAL mode cursor over a message
+  or the list, press `i`, and NeoMutt's cursor (the message selected, in the list) is
+  there. rextty sends `ESC [ 7701 ~ ROW ; COLUMN ;`, from 1.
 - **Clickable links** (`$hyperlinks`): URLs in a message are sent as OSC 8 links, so
   the terminal can open them (rextty's `gx`, ctrl+click). In the reader, `gx` opens the
   link under the cursor (`<open-link>`): the same links, so what's shown is what opens. A

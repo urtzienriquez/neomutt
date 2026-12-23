@@ -591,6 +591,12 @@ int dlg_pager(struct PagerView *pview)
       continue;
     }
 
+    // The terminal moved the cursor
+    int row = 0;
+    int col = 0;
+    if ((op == OP_TIMEOUT) && mutt_getch_place(&row, &col))
+      pager_cursor_put(priv, row, col);
+
     if (op < OP_NULL)
       continue;
 

@@ -615,6 +615,31 @@ bool pager_cursor_screen(const struct PagerPrivateData *priv, int *row, int *col
 }
 
 /**
+ * pager_cursor_put - Put the cursor on a cell of the screen
+ * @param priv Private Pager data
+ * @param row  Row of the screen
+ * @param col  Column of the screen
+ *
+ * Below the text, it goes to the last row; outside the Pager, nowhere.
+ */
+void pager_cursor_put(struct PagerPrivateData *priv, int row, int col)
+{
+  if (!pager_cursor_is_on() || (priv->row_count == 0))
+    return;
+
+  const struct WindowState *state = &priv->pview->win_pager->state;
+  row -= state->row_offset;
+  col -= state->col_offset;
+  if ((row < 0) || (row >= state->rows) || (col < 0) || (col >= state->cols))
+    return;
+
+  priv->cursor_line = priv->row_lines[MIN(row, priv->row_count - 1)];
+  priv->cursor_pin = CURSOR_PIN_NONE;
+  cursor_set_col(priv, col);
+  cursor_moved(priv);
+}
+
+/**
  * op_cursor_down - Move the cursor down - Implements ::pager_function_t - @ingroup pager_function_api
  */
 int op_cursor_down(struct PagerFunctionData *fdata, const struct KeyEvent *event)

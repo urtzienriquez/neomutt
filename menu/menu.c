@@ -170,6 +170,26 @@ MenuRedrawFlags menu_set_index(struct Menu *menu, int index)
 }
 
 /**
+ * menu_select_cell - Select the entry on a cell of the screen
+ * @param menu Menu
+ * @param row  Row of the screen
+ * @param col  Column of the screen
+ * @retval true There is one
+ */
+bool menu_select_cell(struct Menu *menu, int row, int col)
+{
+  const struct WindowState *state = &menu->win->state;
+  row -= state->row_offset;
+  col -= state->col_offset;
+  const int index = menu->top + row;
+  if ((row < 0) || (row >= state->rows) || (col < 0) || (col >= state->cols) || (index >= menu->max))
+    return false;
+
+  menu_set_index(menu, index);
+  return true;
+}
+
+/**
  * menu_queue_redraw - Queue a request for a redraw
  * @param menu  Menu
  * @param redraw Item to redraw, e.g. #MENU_REDRAW_CURRENT

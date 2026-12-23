@@ -1344,7 +1344,12 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
     }
     mutt_refresh();
 
+    // Drawing the rest (the key hints) leaves the cursor on the selection
+    int cursor_row = 0;
+    int cursor_col = 0;
+    getyx(stdscr, cursor_row, cursor_col);
     window_redraw(NULL);
+    move(cursor_row, cursor_col);
     struct KeyEvent event = km_dokey(mod_data->md_index, GETCH_NONE);
     op = event.op;
 
@@ -1360,6 +1365,12 @@ struct Mailbox *dlg_index(struct MuttWindow *dlg, struct Mailbox *m_init)
     /* either user abort or timeout */
     if (op < OP_NULL)
     {
+      // The terminal moved the cursor
+      int row = 0;
+      int col = 0;
+      if ((op == OP_TIMEOUT) && mutt_getch_place(&row, &col))
+        menu_select_cell(priv->menu, row, col);
+
       // Esc: the selection goes
       if ((op == OP_ABORT) && index_set_all_tags(shared->mailbox_view, false))
       {
