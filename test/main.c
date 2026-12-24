@@ -546,6 +546,7 @@ void test_fini(void);
                                                                                \
   /* imap */                                                                   \
   NEOMUTT_TEST_ITEM(test_imap_msg_set)                                         \
+  NEOMUTT_TEST_ITEM(test_imap_msn_shrink)                                      \
                                                                                \
   /* key */                                                                    \
   NEOMUTT_TEST_ITEM(test_mutt_push_macro_repeated)                             \

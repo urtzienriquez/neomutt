@@ -102,9 +102,16 @@ void imap_msn_set(struct MSNArray *msn, size_t idx, struct Email *e)
  * @param msn MSN structure
  * @param num Number of entries to remove
  * @retval num Number of entries actually removed
+ *
+ * The removed entries are cleared: their Emails may be freed, and a later
+ * imap_msn_set() beyond the end would bring them back.
  */
 size_t imap_msn_shrink(struct MSNArray *msn, size_t num)
 {
+  const size_t size = ARRAY_SIZE(msn);
+  for (size_t i = size - MIN(num, size); i < size; i++)
+    ARRAY_SET(msn, i, NULL);
+
   return ARRAY_SHRINK(msn, num);
 }
 
